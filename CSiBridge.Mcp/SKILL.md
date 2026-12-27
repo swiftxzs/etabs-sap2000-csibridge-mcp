@@ -10,7 +10,7 @@ Use `csix.exe [--product csibridge|sap2000|etabs|all] [--profile minimal|compact
 ## Common Commands
 
 ```powershell
-# List tools for a product or unified mode (all 127 tools)
+# List tools for a product or unified mode (all 153 tools)
 csix.exe --product etabs     cli list
 csix.exe --product sap2000   cli list
 csix.exe --product csibridge cli list
@@ -56,3 +56,9 @@ csix.exe cli get_table '{"table_key":"Joint Coordinates","csv_path":"C:\\temp\\j
 csix.exe cli save_checkpoint '{"label":"before-edit"}'
 csix.exe cli verify_ledger_integrity
 ```
+
+## Engineering tools
+
+- Use `audit_wall_design` after ETABS shear wall design. Keep pier percentages, spandrel fractions and user-supplied distributed web ratios separate. Missing design rows are unknown.
+- For 3D `preview_structure` use `kind=building`, bays, bays_y, width, depth, stories, height and section. Specify an optional base, slab and downward pressure (gravity plus pattern). ETABS needs matching story elevations. Review units, counts and geometry before `generate_structure` with the returned digest.
+- For steel I/U bridge jobs keep both Mdnc and Mdc combinations. Query `get_bridge_envelope` with a single batch or a matching uninterrupted reference directory basename. Report the full set of tied controllers and distinguish native reference rows. Display precision cannot establish general equivalence.

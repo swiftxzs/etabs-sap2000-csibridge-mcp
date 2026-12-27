@@ -406,7 +406,7 @@ internal sealed class BridgeJob : IDisposable
         catch { guard.Dispose(); throw; }
     }
 
-    internal static object Cleanup(string id, string? home = null)
+    internal static object Cleanup(string id, string? home = null, bool purgeCache = false)
     {
         var root = Folder(home ?? Home, id);
         using var guard = CleanupLock(root);
@@ -422,6 +422,19 @@ internal sealed class BridgeJob : IDisposable
             Plain(path);
             Check(BridgeEvidence.Hash(path) == (string?)hash, $"Changed scratch file {name}. Cleanup blocked.");
             remove.Add(path);
+        }
+        if (purgeCache)
+        {
+            foreach (var directory in Directory.EnumerateDirectories(root, "csix-uninterrupted-*"))
+            {
+                Plain(directory);
+                foreach (var file in Directory.EnumerateFiles(directory, "verified-*.json"))
+                {
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(file), @"\Averified-[0-9A-F]{64}\.json\z")) continue;
+                    Plain(file);
+                    remove.Add(file);
+                }
+            }
         }
         foreach (var path in remove) File.Delete(path);
         o["cleaned_utc"] = DateTimeOffset.UtcNow;

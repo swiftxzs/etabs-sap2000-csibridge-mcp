@@ -15,7 +15,7 @@
   <a href="https://github.com/swiftxzs/etabs-sap2000-csibridge-mcp/actions/workflows/build.yml"><img alt="Build and verification" src="https://github.com/swiftxzs/etabs-sap2000-csibridge-mcp/actions/workflows/build.yml/badge.svg" /></a>
   <a href="#technical-specifications"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-1674ca" /></a>
   <a href="#architecture"><img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-6744b2" /></a>
-  <a href="docs/tools.md"><img alt="127 unified MCP tools" src="https://img.shields.io/badge/MCP-127%20tools%20%7C%2011%20toolsets-087e82" /></a>
+  <a href="docs/tools.md"><img alt="153 unified MCP tools" src="https://img.shields.io/badge/MCP-153%20tools%20%7C%2012%20toolsets-087e82" /></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-365469" /></a>
 </p>
 
@@ -51,7 +51,7 @@
 
 ### Why engineers use csix
 
-- **One gateway for all three CSI apps — or one unified server:** Run per-product servers (`--product etabs|sap2000|csibridge`) or a single unified server (`--product all` / `install.ps1 -Unified`) with `127` full tools or `18` low-token `compact` tools (~76–81% smaller MCP schema).
+- **One gateway for all three CSI apps — or one unified server:** Run per-product servers (`--product etabs|sap2000|csibridge`) or a single unified server (`--product all` / `install.ps1 -Unified`) with `153` full tools or `18` low-token `compact` tools (~76–81% smaller MCP schema).
 - **Direct visual feedback in chat:** `render_frame_view` draws up to 2,000 frames with story/group/elevation filters, slab/wall outlines, support triangles, and **deformed / M3 / V2 / P / utilization overlays** — returning SVG and optional PNG MCP `image` blocks. `capture_model_view` screenshots visible SAP2000, CSiBridge, and **ETABS 22.7 DirectX viewports** via Windows Graphics Capture without reading other desktop windows.
 - **Engineering safety & provenance built in:** Explicit `confirm_execution` / `confirm_destructive` gates, PID & model-path pinning, local model checkpoints, tamper-evident JSONL change ledgers, `configuration_doctor`, and honest separation between checked evidence and engineering judgment.
 - **Fast local C# gateway + optional in-process plugins:** Connects via standard Windows COM out of the box, or through optional .NET 8 in-process CSI plugins over a token-authenticated local named pipe supporting up to 4 concurrent clients (e.g., Codex + CLI side by side) with minimize-to-tray HUD.
@@ -173,6 +173,15 @@ Restart your client, start a new chat, and run a safe read-only check before mak
 
 ## Latest release highlights
 
+### v3.3.0 - Engineering audits, section trials and bridge envelopes
+
+- Explore 153 unified tools, including ETABS wall, concrete and punching checks, SAP2000 steel and stability audits, and CSiBridge construction and rating diagnostics.
+- Preview multi-story buildings and load combinations. Compare steel sections by running analysis and design on disposable copies of the saved model.
+- Inspect interactive frame views, compare geometry revisions and export styled PDF reports with Unicode text.
+- Aggregate signed extrema and ties over complete verified bridge jobs. Use a separate uninterrupted design run to check the displayed controls.
+
+See [tool inputs and limitations](docs/tools.md#engineering-workflows-in-development) and [live verification evidence](docs/verification-data/engineering/). Missing design output remains unknown. The audits do not certify compliance.
+
 ### v3.2.2 — Locale hardening, Tomlyn 2.x, Cursor/VS Code setup & MCP instructions
 
 [Compare v3.2.1…v3.2.2](https://github.com/swiftxzs/etabs-sap2000-csibridge-mcp/compare/v3.2.1...v3.2.2)
@@ -221,7 +230,7 @@ See [docs/verification.md](docs/verification.md) and [docs/development-roadmap.m
 
 ## CSiBridge design coverage and limitations
 
-For concrete box, tee, and precast I bridges, use the **full** or **analysis** profile with `-BridgeLongRun` (`--tool-timeout-sec 1800` and a longer client timeout). Run `run_analysis` and save in place with `save_model` in the same session before starting batches. Each batch produces a separate BDB and verified result tables. **Coverage verified** confirms that all requested groups and station sides produced results — it does not certify structural adequacy or produce a combined cross-batch governing envelope (combined reporting remains withheld pending independent controller equivalence).
+For concrete box, tee, precast I and staged composite steel I/U bridges, use the **full** or **analysis** profile with `-BridgeLongRun` (`--tool-timeout-sec 1800` and a longer client timeout). Run `run_analysis` and save in place with `save_model` in the same session before starting batches. Each batch produces a separate BDB and verified result tables. **Coverage verified** confirms the requested groups and station sides produced results. A [combined displayed envelope](docs/tools.md#compare-bridge-batches) additionally requires a matching uninterrupted reference and recovery of every native controller. Structural adequacy requires separate review.
 
 Composite steel I-girder bridges require `generate_nllc: true` in `generate_default_bridge_loads` so CSiBridge generates staged non-composite (`Mdnc`) dead-load cases. `AASHTO LRFD 2024` is rejected in batch mode because CSiBridge 27.1 exposes only its status table.
 
@@ -246,10 +255,10 @@ Composite steel I-girder bridges require `generate_nllc: true` in `generate_defa
 
 | Product | Desktop build verified | Model file | Local CSI OAPI DLL | Full-profile tools | Compact-profile tools |
 | --- | --- | --- | --- | ---: | ---: |
-| **CSiBridge** | 27.1.0 | `.bdb` | `CSiBridge1.dll` | 107 | 18 |
-| **SAP2000** | 27.1.0 | `.sdb` | `SAP2000v1.dll` | 89 | 18 |
-| **ETABS** | 22.7.0 | `.edb` | `ETABSv1.dll` | 87 | 18 |
-| **Unified (`--product all`)** | All three above | `.bdb` / `.sdb` / `.edb` | Dynamic per product | 127 | 18 |
+| **CSiBridge** | 27.1.0 | `.bdb` | `CSiBridge1.dll` | 121 | 18 |
+| **SAP2000** | 27.1.0 | `.sdb` | `SAP2000v1.dll` | 100 | 18 |
+| **ETABS** | 22.7.0 | `.edb` | `ETABSv1.dll` | 102 | 18 |
+| **Unified (`--product all`)** | All three above | `.bdb` / `.sdb` / `.edb` | Dynamic per product | 153 | 18 |
 
 ## Architecture
 

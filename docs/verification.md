@@ -104,7 +104,7 @@ dotnet run --project RegressionTests -c Release -- --stories etabs
 
 **ETABS 22.7.** A two-story cantilever has floors at 3 and 6 m with a named diaphragm on each. Loads of 10 and 5 kN along X give bottom shear magnitudes of 15 and 5 kN and moment magnitudes of 60 and 15 kN m on the respective stories. The test checks case, drift direction, diaphragm IDs, floor elevations and the presence of modal rows. Stiffness was unavailable and rigidity coordinates were blank. No irregularity thresholds were evaluated. Populated stiffness, shell diaphragm assignments and pier and spandrel design summaries require separate live comparisons.
 
-**Reports.** The offline regression suite checks all six bundled comparison examples. It reads every JSON row back against the HTML table, Excel worksheet and PDF text. This is a consistency check across formats, independent of live model analysis.
+**Reports.** The offline regression suite checks all six bundled comparison examples. It compares the JSON rows with the HTML table, Excel worksheet and PDF print layout, then checks the generated PDF for Unicode mappings and a complete trailer. This is a consistency check across formats, independent of live model analysis.
 
 **Limits.** The installed cView interfaces expose refresh methods only. The SVG uses global joint coordinates. Native viewport capture, zoom, visible multi-session operation, plugin selection and general geometric overlap deductions remain outside this coverage.
 

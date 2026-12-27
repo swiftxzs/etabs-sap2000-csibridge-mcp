@@ -99,7 +99,9 @@ internal static class BridgeScopeChecks
         try
         {
             await com.Sta.RunAsync(() => com.Connect("start", visible: false));
-            await Call("new_bridge_model", new { span_lengths = new[] { 24d }, section_type = 7, confirm_model = "UNSAVED", confirm_destructive = true });
+            int section = kind switch { "box" => 2, "precast" => 11, "steel-i" => 9, "steel-u" => 14, _ => 7 };
+            await com.Sta.RunAsync(() => { Log($"Target {com.ModelFile()} units {com.GetPresentUnitsName()}"); return true; });
+            await Call("new_bridge_model", new { span_lengths = new[] { 24d }, section_type = section, confirm_model = "UNSAVED", confirm_destructive = true });
             name = await com.Sta.RunAsync(() => Engineering.Names(com, "BridgeModeler_1.BridgeObject.GetNameList").Single());
             await Call("update_bridge_object", new { name, same_parameters = false, max_deck_segment_length = 12d });
             if (kind == "multi")
@@ -126,7 +128,7 @@ internal static class BridgeScopeChecks
                 string first = Warnings(await Call("generate_default_bridge_loads", new { name = "OTHER" }));
                 Check(first == "", "Unexpected warning without earlier requests " + first);
             }
-            string warned = Warnings(await Call("generate_default_bridge_loads", new { name }));
+            string warned = Warnings(await Call("generate_default_bridge_loads", new { name, generate_nllc = section is 9 or 11 or 14 }));
             await Requests("Generated for " + name + " " + warned);
             Check(warned.Contains("(was OTHER)") == (kind == "multi"), "Reassigned request warning");
             if (kind == "multi")
@@ -162,6 +164,13 @@ internal static class BridgeScopeChecks
                 {
                     string request = (string)r["DesReqName"]!, type = (string)r["CheckType"]!;
                     Log($"{r["BridgeObj"]} {request} {type}, {demands.Count(d => (string?)d["DesReqName"] == request)} demand sets");
+                    if(section is 9 or 14)
+                    {
+                        const string api="BridgeDesign.Request.Superstructure.";
+                        com.Checked(api+"AddDemand",new object[]{request,"DSet2"});
+                        com.Checked(api+"SetDemandCombo",new object[]{request,"DSet2",type.EndsWith("Strength")?"Str-I1":"Ser-I1"});
+                        continue;
+                    }
                     foreach (var extra in demands.Where(d => (string?)d["DesReqName"] == request).Skip(2))
                         com.Checked("BridgeDesign.Request.Superstructure.DeleteDemand", new object?[] { request, extra["DmndSet"] });
                     // One, two and one-sided ranges that end exactly on, between and beyond section cuts.
@@ -201,6 +210,6 @@ internal static class BridgeScopeChecks
         var matrix = JsonNode.Parse(File.ReadAllText(Path.Combine(output, "matrix.json")))!;
         Log($"{kind} {code}: {matrix["counts"]!.ToJsonString()}, reference {matrix["reference_seconds"]}s");
         var counts = matrix["counts"]!.AsObject();
-        Check(!counts.ContainsKey("unverified") && !counts.ContainsKey("provisional_value_difference"), "Partitioned values differ from the uninterrupted run");
+        Check(!counts.ContainsKey("unverified") && !counts.ContainsKey("provisional_value_difference") && !counts.ContainsKey("provisional_control_difference"), "Partitioned values differ from the uninterrupted run");
     }
 }

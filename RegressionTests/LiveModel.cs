@@ -23,7 +23,7 @@ internal static class LiveModel
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true,
-            ArgumentList = { "--product", product.Key, "--no-toast", "--tool-timeout-sec", suite == "--batch-gateway" ? "60" : batches ? "1800" : "120" }
+            ArgumentList = { "--product", product.Key, "--no-toast", "--tool-timeout-sec", suite == "--batch-gateway" ? "60" : batches ? "1800" : suite is "--solve-sections" or "--punching" or "--native-audits" ? "600" : "120" }
         };
         var hostPath = Path.GetFullPath("PluginTests/bin/Release/net8.0-windows/PluginTests.exe");
         if (suite == "--plugin" && !File.Exists(hostPath))
@@ -44,7 +44,7 @@ internal static class LiveModel
         {
             Console.WriteLine($"Starting {name}");
             var arguments = JsonSerializer.SerializeToNode(input ?? new {})!.AsObject();
-            if (name is "run_analysis" or "run_bridge_design_batches" or "start_bridge_design_job" or "resume_bridge_design_job" or "cancel_bridge_design_job") arguments["confirm_execution"] = true;
+            if (name is "run_analysis" or "run_design" or "run_bridge_design_batches" or "start_bridge_design_job" or "resume_bridge_design_job" or "cancel_bridge_design_job") arguments["confirm_execution"] = true;
             if (name is "new_blank_model" or "new_bridge_model" or "open_model" ||
                 name == "disconnect" && (bool?)arguments["close_app"] == true)
             {
@@ -58,7 +58,7 @@ internal static class LiveModel
             var line = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = ++id, method = "tools/call",
                 @params = new { name, arguments } });
             await server.StandardInput.WriteLineAsync(line);
-            var reply = await server.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(batches ? 1820 : 140))
+            var reply = await server.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(batches ? 1820 : 620))
                 ?? throw new Exception("Gateway exited");
             var response = JsonNode.Parse(reply) ?? throw new Exception("Empty gateway response");
             if ((int)response["id"]! != id) throw new Exception("Wrong response ID");
@@ -92,12 +92,102 @@ internal static class LiveModel
             }
             else
             {
-                status = await Call("connect", new { mode = "start", visible = false,
+                status = await Call("connect", new { mode = "start", visible = suite=="--wall-audit" && Environment.GetEnvironmentVariable("CSIX_WALL_UI")!=null,
                     program_path = Path.Combine(com.InstallDir, product.ProcessName + ".exe") });
                 if (status["started_here"]?.GetValue<bool>() != true)
                     throw new Exception("Expected a newly launched application.");
             }
             if ((string?)status["present_units"] != "kN_m_C") throw new Exception("Wrong startup units");
+            if (suite is "--solve-sections" or "--native-audits" or "--punching")
+            {
+                string fixture = suite=="--punching" ? "Concrete Slab/ACI 318-19 RC-PN Ex001.EDB" :
+                    product.IsEtabs ? "Concrete Frame/ACI 318-19 Ex001.EDB" : "Steel Frame/AISC 360-16 SFD Ex001.sdb";
+                if(product.IsBridge || suite=="--punching" && !product.IsEtabs) throw new ArgumentException("Wrong product");
+                File.Copy(Path.Combine(com.InstallDir,"Verification","Design Examples",fixture),path);
+                await Call("open_model",new {path});
+                await Call("get_model_profile");
+                if(suite=="--solve-sections")
+                {
+                    var sections=(await Api("PropFrame.GetNameList"))["MyName"]!.AsArray().Select(n=>(string)n!).ToArray();
+                    if(sections.Count(s=>s.StartsWith("W"))<2)
+                    {
+                        string original=sections.First(s=>s.StartsWith("W"));
+                        var shape=await Api("PropFrame.GetISection",original);
+                        await Api("PropFrame.SetISection","WTrial",(string)shape["MatProp"]!,
+                            2*(double)shape["T3"]!,2*(double)shape["T2"]!,2*(double)shape["Tf"]!,2*(double)shape["Tw"]!,
+                            2*(double)shape["T2b"]!,2*(double)shape["Tfb"]!);
+                        await Call("save_model",new{path});
+                        sections=[original,"WTrial"];
+                    }
+                    var names=(await Api("FrameObj.GetNameList"))["MyName"]!.AsArray().Select(n=>(string)n!).ToArray();
+                    var trialFrame=names.Last();
+                    var joint=(string)(await Api("FrameObj.GetPoints",trialFrame))["Point2"]!;
+                    var flags=(await Api("Analyze.GetRunCaseFlag")).AsObject();
+                    var run=flags.Single(p=>p.Key.Contains("Run")).Value!.AsArray();
+                    var enabled=flags.Single(p=>p.Key.Contains("Name")).Value!.AsArray().Where((v,i)=>(bool)run[i]!).Select(v=>(string)v!).ToArray();
+                    Console.WriteLine("SECTIONS "+string.Join(",",sections.Take(15))+" frames "+string.Join(",",names.Take(8)));
+                    var units=(string)(await Call("status"))["present_units"]!;
+                    var hash=BridgeEvidence.Hash(path);
+                    var input=new {frames=new[]{trialFrame},sections=sections.Where(s=>s.StartsWith("W")).Take(2).ToArray(),
+                        @case=enabled.First(n=>n.Contains("DEAD",StringComparison.OrdinalIgnoreCase)),joint,component="U3",units,max_utilization=1.0,max_displacement=1.0,confirm_execution=true};
+                    Console.WriteLine(JsonSerializer.Serialize(input));
+                    var result=await Call("solve_section_candidates",input);
+                    Console.WriteLine("SOLVED "+result.ToJsonString());
+                    var trials=result["evaluated"]!.AsArray();
+                    if(trials.Count!=2 || trials.Any(t=>t!["design"]![0]!["FrameName"]!.ToString()!=trialFrame) ||
+                        (sections.Contains("WTrial") && (string?)result["best"]?["section"]!="WTrial") ||
+                        BridgeEvidence.Hash(path)!=hash ||
+                        (string?)(await Call("status"))["model_file"]!=path) throw new Exception("Trial isolation or count failed");
+                    return;
+                }
+                await Call("run_analysis");
+                var kind=suite=="--punching"?"concrete_slab":product.IsEtabs?"concrete":"steel";
+                Console.WriteLine((await Call("run_design",new {kind})).ToJsonString());
+                foreach(var t in (await Call("list_tables"))["tables"]!.AsArray())
+                    if(t!["TableKey"]!.ToString().Contains("Summary")) Console.WriteLine("KEY "+t["TableKey"]);
+                foreach(var spec in EngineeringAudits.All.Where(sp=>sp.Product==product.Key))
+                {
+                    var audit=await Call(spec.Tool,new{limit=1});
+                    Console.WriteLine("AUDIT "+spec.Tool+" "+audit.ToJsonString());
+                    string primary=kind=="concrete_slab"?"audit_punching_shear":kind=="concrete"?"audit_concrete_design":"audit_steel_design";
+                    if (spec.Tool==primary && ((int?)audit["rows_with_metrics"] is not >0 || audit["rows"]?[0]?["native"]==null))
+                        throw new InvalidDataException("Missing populated evidence for "+primary);
+                }
+                return;
+            }
+            if (suite=="--wall-audit")
+            {
+                if (!product.IsEtabs) throw new ArgumentException("Requires ETABS");
+                var fixture=Path.Combine(com.InstallDir,"Verification","Design Examples","Shear Wall","ACI 318-19 Wall-001.EDB");
+                File.Copy(fixture,path);
+                await Call("open_model",new {path});
+                await Call("run_analysis");
+                if(Environment.GetEnvironmentVariable("CSIX_WALL_UI") is string signal)
+                {
+                    if (File.Exists(signal)) throw new ArgumentException("Use a fresh CSIX_WALL_UI signal path");
+                    Console.WriteLine("READY FOR WALL DESIGN");
+                    for (int t=0;t<600 && !File.Exists(signal);t++) await Task.Delay(1000);
+                }
+                var audit=await Call("audit_wall_design");
+                Console.WriteLine(audit);
+                if(Environment.GetEnvironmentVariable("CSIX_WALL_UI")!=null)
+                {
+                    const string key="Shear Wall Pier Design Summary - ACI 318-19";
+                    var raw=await Call("get_pier_spandrel_results",new{table=key});
+                    var native=raw["tables"]![0]!["rows"]!.AsArray();
+                    if(native.Count!=2 || (int?)audit["total"]!=native.Count) throw new Exception("Missing wall results");
+                    foreach(var row in audit["rows"]!.AsArray())
+                    {
+                        var values=native[(int)row!["source_row"]!-1]!["values"];
+                        if(!JsonNode.DeepEquals(values,row["native"]) || (double?)row["dc_ratio"]!=WallAudit.Number((string)values!["DCRatio"]!))
+                            throw new Exception("Pier read-back mismatch");
+                    }
+                }
+                if(audit["available"]==null || audit["provenance"]==null ||
+                    (bool?)audit["available"]==false && (int?)audit["total"]!=0)
+                    throw new Exception("Wall evidence availability mismatch");
+                return;
+            }
             if (suite=="--job-status")
             {
                 string jobId=Environment.GetEnvironmentVariable("CSIX_TEST_JOB") ?? throw new ArgumentException("Set CSIX_TEST_JOB");
@@ -125,9 +215,9 @@ internal static class LiveModel
                 BridgeEvidence.Verify(model,files);
                 return;
             }
-            if (product.IsEtabs && suite is "--advanced" or "--stories")
+            if (product.IsEtabs && suite is "--advanced" or "--stories" or "--building")
             {
-                await Call("new_blank_model", new { grid = new { NumberStorys = suite=="--stories"?2:1, TypicalStoryHeight = 3d,
+                await Call("new_blank_model", new { grid = new { NumberStorys = suite is "--stories" or "--building"?2:1, TypicalStoryHeight = 3d,
                     BottomStoryHeight = 3d, NumberLinesX = 2, NumberLinesY = 2, SpacingX = 5d, SpacingY = 5d } });
                 await Api("PropMaterial.SetMassSource", 1, 0);
             }
@@ -487,6 +577,35 @@ internal static class LiveModel
                 if (keys.Length < 2) throw new Exception("Missing bridge design result tables");
                 return;
             }
+            if (suite == "--building")
+            {
+                await Api("PropMaterial.SetMaterial","ConcreteTest",2);
+                await Api("PropFrame.SetRectangle","ColTest","ConcreteTest",0.3,0.3);
+                if (product.IsEtabs) await Api("PropArea.SetSlab","DeckTest",0,1,"ConcreteTest",0.15);
+                else await Api("PropArea.SetShell_1","DeckTest",1,true,"ConcreteTest",0,0.15,0.15);
+                await Api("LoadPatterns.Add","FloorTest",8,0,false);
+                var input=new JsonObject { ["kind"]="building",["stories"]=2,["bays"]=2,["width"]=5,["height"]=3,
+                    ["bays_y"]=1,["depth"]=5,["base"]="fixed",["slab"]="DeckTest",["section"]="ColTest",
+                    ["pattern"]="FloorTest",["gravity"]=2.5 };
+                var preview=await Call("preview_structure",input);
+                input["approved_plan"]=(string)preview["approved_plan"]!;
+                var created=await Call("generate_structure",input);
+                if(created["frames"]!.AsArray().Count!=26 || created["slabs"]!.AsArray().Count!=4)
+                    throw new Exception("Building count mismatch");
+                var scene=await Call("render_model_3d");
+                Console.WriteLine("SCENE "+scene["path"]);
+                var sceneDiff=await Call("render_model_3d",new{baseline=(string)scene["snapshot_id"]!});
+                if((int?)sceneDiff["counts"]?["unchanged"]!=26) throw new Exception("Scene delta");
+                await Call("audit_mesh_quality");
+                var defs=new JsonObject {["template"]="linear-v1",["combinations"]=JsonNode.Parse("""[{"name":"TESTSUM","factors":{"CSIXCASE":1.25}}]""")};
+                await Api("LoadPatterns.Add","CSIXCASE",8,0,true);
+                var combo=await Call("preview_load_combinations",defs);
+                defs["approved_plan"]=(string)combo["approved_plan"]!;
+                await Call("create_load_combinations",defs);
+                foreach(var spec in EngineeringAudits.All.Where(sp=>sp.Product==product.Key))
+                    await Call(spec.Tool,new{limit=1});
+                return;
+            }
             if (suite is "--generate" or "--generate-frame")
             {
                 await Api("PropMaterial.SetMaterial","TestSteel",1);
@@ -521,6 +640,8 @@ internal static class LiveModel
                 await Api("PointObj.SetLoadForce",roof,load,new[]{5d,0,0,0,0,0},true);
                 await Call("save_model",new {path});
                 await Call("run_analysis",new {cases=new[]{load,"Modal"}});
+                foreach(string name in new[]{"audit_seismic_design","audit_mass_source","audit_diaphragms","audit_pdelta"})
+                    Console.WriteLine("AUDIT "+name+" "+(await Call(name,new{limit=1})).ToJsonString());
                 var review=await Call("audit_story_results",new {@case=load,direction="X",modal_case="Modal"});
                 Console.WriteLine(review);
                 var floors=review["stories"]!.AsArray();
@@ -580,6 +701,8 @@ internal static class LiveModel
                 await Call("save_model",new {path});
                 var solved=await Call("run_analysis",new {cases=new[]{load,buck,push,hist}});
                 if ((int?)solved["finished"]!=4) throw new Exception("Expected four finished cases");
+                foreach(string name in new[]{"audit_buckling_stability","audit_nonlinear_analysis","audit_response_spectrum"})
+                    Console.WriteLine("AUDIT "+name+" "+(await Call(name,new{limit=1})).ToJsonString());
                 var modes=(await Call("get_buckling_factors",new {@case=buck}))["modes"]!.AsArray();
                 var native=(await Call("get_buckling_modes"))["tables"]![0]!["rows"]!.AsArray();
                 if (modes.Count!=2 || native.Count!=2) throw new Exception("Missing modes");

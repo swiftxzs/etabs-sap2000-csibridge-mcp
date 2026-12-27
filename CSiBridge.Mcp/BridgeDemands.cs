@@ -7,7 +7,9 @@ internal static class BridgeDemands
     static readonly StringComparer CI = StringComparer.OrdinalIgnoreCase;
     static string Field(Row row, string field) => row.GetValueOrDefault(field)?.ToString()?.Trim() ?? "";
 
-    internal static List<Row> Table(CsiBridgeCom com, string key)
+    internal static List<Row> Table(CsiBridgeCom com, string key)=>DisplayRows(com,key).ToList();
+
+    internal static IEnumerable<Row> DisplayRows(CsiBridgeCom com, string key)
     {
         var data = com.Checked("DatabaseTables.GetTableForDisplayArray", new Row
         {
@@ -18,7 +20,7 @@ internal static class BridgeDemands
         int count = Convert.ToInt32(CsiBridgeCom.Pick(data, "number"));
         if (count < 0 || count > 0 && fields.Count == 0 || (long)count * fields.Count != values.Count)
             throw new CsiError($"Invalid dimensions for {key}", CsiErrorCode.VERIFICATION_FAILED);
-        return CsiBridgeCom.RowsFromFlat(fields, values, count);
+        return CsiBridgeCom.ViewFromFlat(fields,values,count);
     }
 
     static string[] CompositeSections(CsiBridgeCom com, string name)

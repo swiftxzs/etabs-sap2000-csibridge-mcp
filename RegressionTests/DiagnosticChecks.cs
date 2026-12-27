@@ -60,6 +60,16 @@ internal static class DiagnosticChecks
             string id=Make(partial);
             JsonNode Query(JsonObject args) => JsonSerializer.SerializeToNode(BridgeDiagnostics.Envelope(id,args,home))!;
             Reject(()=>Query(new()));
+            Reject(()=>Query(new(){["combine_batches"]=true,["batch"]=1}));
+            Reject(()=>Query(new(){["combine_batches"]=true,["reference"]="invalid"}));
+            if(partial) Reject(()=>Query(new(){["combine_batches"]=true}));
+            else
+            {
+                var merged=Query(new(){["combine_batches"]=true,["field"]="DemandMin",["limit"]=1});
+                Check((bool?)merged["combined_report"]==true && (bool?)merged["reference_checked"]==false &&
+                    (double?)merged["controls"]?[0]?["Value"]==-4 && merged["controls"]?[0]?["ReferenceRows"]==null,
+                    "Complete partition envelope without reference");
+            }
             Reject(()=>Query(new(){["batch"]=partial?2:3}));
             Reject(()=>Query(new(){["batch"]=1,["limit"]=101}));
             Reject(()=>Query(new(){["batch"]=1,["field"]="ratio"}));

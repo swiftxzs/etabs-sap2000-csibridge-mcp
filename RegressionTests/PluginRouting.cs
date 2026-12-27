@@ -1,20 +1,10 @@
 using CSiBridge.Mcp;
-using Csix.Transport;
-using System.IO.Pipes;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 internal static class PluginRouting
 {
-    private sealed class FakeModel
-    {
-        public int GetVersion(ref string Version)
-        {
-            Version = "offline";
-            return 0;
-        }
-    }
-
     private static void CheckSelection()
     {
         void Expect(string mode, int? pid, int[] hosts, string expected)
@@ -87,42 +77,40 @@ internal static class PluginRouting
             Publish(key, key);
             var plugin = CsiBridgeCom.DiscoverPluginInstances(product, root).Single();
             plugin.PipeName = $"csix-test-{Guid.NewGuid():N}";
-            using var pipe = new NamedPipeServerStream(plugin.PipeName, PipeDirection.InOut, 1,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            using var com = new CsiBridgeCom(product);
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var path = product.IsEtabs ? "ETABSObject.SapModel.GetVersion" : "SapObject.SapModel.GetVersion";
-            Task<InvokeResult> Send() => com.Sta.RunAsync(() => com.InvokeViaPluginPipe(plugin, path, null),
-                TimeSpan.FromSeconds(5));
-            var first = Send();
-            await pipe.WaitForConnectionAsync(deadline.Token);
-            using var reader = new StreamReader(pipe);
-            using var writer = new StreamWriter(pipe) { AutoFlush = true };
-            async Task Reply(string? label)
+            if (Environment.Version.Major != 10) throw new Exception($"Expected .NET 10, got {Environment.Version}");
+            using var host = Process.Start(new ProcessStartInfo("dotnet")
             {
-                var req = JsonNode.Parse((await reader.ReadLineAsync(deadline.Token))!)!;
-                if ((string?)req["product"] != key || (string?)req["token"] != plugin.Token)
-                    throw new Exception("Wrong plugin routing");
-                var result = InProcessInvoker.Invoke(new FakeModel(), typeof(FakeModel),
-                    (string)req["path"]!, req["args"]);
-                result["requestId"] = req["requestId"]!.DeepClone();
-                if (label != null) result["product"] = label;
-                await writer.WriteLineAsync(result.ToJsonString());
-            }
-            await Reply(key);
-            if ((string?)(await first).Outputs["Version"] != "offline") throw new Exception("Lost output");
-            if (product.IsBridge)
+                ArgumentList = { Path.Combine(AppContext.BaseDirectory, "OfflinePluginHost.dll"), key, plugin.PipeName },
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                CreateNoWindow = true
+            }) ?? throw new Exception("Cannot start offline plugin host");
+            try
             {
-                plugin.Product = null;
-                var legacy = Send();
-                await Reply(null);
-                await legacy;
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                if (await host.StandardOutput.ReadLineAsync(deadline.Token) != "ready")
+                    throw new Exception("Offline plugin host failed to start");
+                plugin.Pid = host.Id;
+                using var com = new CsiBridgeCom(product);
+                var path = product.IsEtabs ? "ETABSObject.SapModel.GetVersion" : "SapObject.SapModel.GetVersion";
+                Task<InvokeResult> Send() => com.Sta.RunAsync(() => com.InvokeViaPluginPipe(plugin, path, null),
+                    TimeSpan.FromSeconds(5));
+                if ((string?)(await Send()).Outputs["Version"] != "offline") throw new Exception("Lost output");
+                if (product.IsBridge)
+                {
+                    plugin.Product = null;
+                    await Send();
+                }
+                try { await Send(); throw new Exception("Accepted wrong product response"); }
+                catch (CsiError ex) when (ex.Message.Contains("does not match")) { }
+                await host.WaitForExitAsync(deadline.Token);
+                if (host.ExitCode != 0) throw new Exception($"Offline plugin host exited with {host.ExitCode}");
+                Console.WriteLine($"{key} offline plugin checks passed (.NET 10 gateway to .NET 8 host).");
             }
-            var rejected = Send();
-            await Reply("unrelated");
-            try { await rejected; throw new Exception("Accepted wrong product response"); }
-            catch (CsiError ex) when (ex.Message.Contains("does not match")) { }
-            Console.WriteLine($"{key} offline plugin checks passed.");
+            finally
+            {
+                if (!host.HasExited) host.Kill();
+            }
         }
     }
 }

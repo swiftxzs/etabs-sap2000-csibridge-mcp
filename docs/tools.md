@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md) · [Client setup](setup.md)
 
-The development `full` profile includes 78 shared tools. CSiBridge has 107 tools, SAP2000 has 89 and ETABS has 87. The tables below follow the gateway’s `cli list` output. RO and RW are the gateway’s read-only and write-capable classifications. Filtered results and table queries temporarily change CSI selections. The gateway attempts restoration even on errors. Avoid concurrent changes from another client.
+The development `full` profile includes 84 shared tools. CSiBridge has 121 tools, SAP2000 has 100 and ETABS has 102. The tables below follow the gateway’s `cli list` output. RO and RW are the gateway’s read-only and write-capable classifications. Filtered results and table queries temporarily change CSI selections. The gateway attempts restoration even on errors. Avoid concurrent changes from another client.
 
 Use `cases` or `combos` with `get_results` and `summarize_results` to select output. Omitting both or supplying empty lists preserves the current selection.
 
@@ -88,6 +88,7 @@ The tool response and JSON include `withholding_reasons`. All exports list `unve
 | ETABS | `inspection` | `get_diaphragm_assignments` | RO |
 | ETABS | `inspection` | `get_mass_rigidity_centers` | RO |
 | ETABS | `inspection` | `get_modal_mass_participation` | RO |
+| ETABS | `inspection` | `audit_wall_design` | RO |
 | ETABS | `inspection` | `get_pier_spandrel_results` | RO |
 | ETABS | `inspection` | `get_story_drifts` | RO |
 | ETABS | `inspection` | `get_story_forces` | RO |
@@ -103,8 +104,8 @@ The tool response and JSON include `withholding_reasons`. All exports list `unve
 | SAP2000 | `inspection` | `get_frame_design_results` | RO |
 | SAP2000 | `inspection` | `get_hinge_states` | RO |
 | SAP2000 | `inspection` | `get_pushover_curve` | RO |
-| SAP2000 | `modeling` | `generate_structure` | RW |
-| SAP2000 | `modeling` | `preview_structure` | RO |
+| SAP2000, ETABS | `modeling` | `generate_structure` | RW |
+| SAP2000, ETABS | `modeling` | `preview_structure` | RO |
 
 For SAP2000, supply `case` for signed factors and add `joint` for pushover or history. History defaults to local `U1` and accepts U1 through U3 or R1 through R3. Each controlling row retains the native time in seconds and tied rows. Pushover pages accept `cursor` and `limit` (up to 200). The caller chooses the joint. The tool does not infer a displacement control point. Both tools temporarily select step output and restore the previous option.
 
@@ -152,7 +153,9 @@ Drift and maximum-to-average ratios use the selected direction. Force rows retai
 | Results | Signed frame force extremes for the named cases |
 | Product | CSiBridge demand audit per bridge, ETABS story audit per case and direction, SAP2000 frame design summaries |
 
-Each step reports `ok`, `attention`, `unsupported`, `skipped` or `failed`. An `ok` step had no listed finding. It does not establish adequacy, stability or code compliance. The review stops with an error if the model, units or analysis change while it runs. The PDF font covers ASCII only, so other characters appear as code points such as `\u6A4B`. The other formats keep them.
+Each step reports `ok`, `attention`, `unsupported`, `skipped` or `failed`. An `ok` step had no listed finding. It does not establish adequacy, stability or code compliance. The review stops with an error if the model, units or analysis change while it runs.
+
+The PDF uses A4 landscape pages, color-coded outcomes, repeating table headings and the same vector XZ preview as the HTML when geometry is available. Both `review_model` and `export_engineering_report` print locally with a temporary, isolated profile in Microsoft Edge or Google Chrome (system installation). Unicode coverage depends on installed fonts. If browser printing is unavailable, the gateway logs a warning and writes a plain-text PDF with escaped Unicode and no diagram. HTML, Excel and JSON retain the original text.
 
 ## Capture the application window
 
@@ -203,6 +206,38 @@ Run either tool with `{}` after updating the model. Both are model-wide, read-on
 
 `audit_prestress` reads TendonObj geometry, properties and GetLoadForceStress assignments directly. It checks consecutive points, section and pattern references, positive jacking values, jacking metadata presence and finite nonnegative values for curvature, wobble, anchorage, elastic shortening, creep, shrinkage and steel relaxation. Explicit zero and missing values are distinguished. All returned objects are checked. The sample includes up to 30 tendons and five load rows per tendon in native units. The tool does not calculate effective prestress, verify allowable stresses or infer tendon objects from frame section definitions.
 
+## Generate a 3D building
+
+Use the modeling or full profile. Start with an empty, unlocked model in the intended units. ETABS needs story elevations matching the specified heights above a zero base. For example, with metres and kN, define two 3 m stories, the frame section, slab property and gravity pattern before calling `preview_structure`.
+
+```json
+{"kind":"building","bays":2,"bays_y":1,"stories":2,"width":5,"depth":5,"height":3,"section":"ColTest","base":"fixed","slab":"DeckTest","pattern":"FloorTest","gravity":2.5}
+```
+
+This gives 18 joints, 26 frame members and four panels. Width and depth are X and Y spacing. Gravity is a positive downward pressure in force per area. Omit the pattern and pressure together for unloaded panels. Omit the slab as well for a bare frame. Base options are `free` (default), `fixed` and `pinned`. The upper grid is limited to 1,000 points. Review the preview, then send the same arguments and returned `approved_plan` to `generate_structure`. It verifies connectivity, coordinates, sections, restraints, panel properties and pressure. Writes are non-atomic. Inspect partial models after interruption. Verify self-weight, mesh, lateral system and supports before use.
+
+## Audit ETABS walls
+
+Run analysis and shear wall design first, then call `audit_wall_design` in the analysis, results or full profile. Filter by `story` and one of `pier` or `spandrel`. Native summaries determine available fields and combinations. Pier `ReinfPcent` and `CurrPcent` are percentages. Spandrel ratios are native fractions. Check the source row for boundary lengths, compression and neutral-axis limits, and design messages. Missing fields are unknown. Analysis lock alone cannot establish current wall design.
+
+To screen minimum distributed steel, supply the actual web ratios separately as fractions for a single pier and story. The screen never substitutes the overall pier percentage. Example input:
+
+```json
+{"story":"Story1","pier":"P1","standard":"ACI318-11","rho_v":0.003,"rho_h":0.0025}
+```
+
+`ACI318-11` uses the special wall baseline in [21.9.2.1](https://nvlpubs.nist.gov/nistpubs/gcr/2014/NIST.GCR.14-917-30.pdf#page=154), without the low-shear reduction. `EC2-2004` uses the [recommended wall minima in EN 1992-1-1 sections 9.6.2 and 9.6.3](https://www.dlubal.com/en/webfile/003213/3865727/rf-concrete-surfaces-manual-en.pdf#page=25). Check the applicable edition, National Annex, seismic rules and detailing separately. Neither screen establishes compliance.
+
+## Compare bridge batches
+
+Composite steel I/U strength and service partitions retain both Mdnc and Mdc assignments and their nested combinations. Generate staged cases with `generate_nllc=true`. The native steel D/C tables retain demand set, combination, step type and step. Each service and strength request needs an ordinary demand set in addition to the two distinct dependencies.
+
+For a verified multi-batch job, use `get_bridge_envelope` with `{"job_id":"...","combine_batches":true}` to aggregate signed extrema and preserve every displayed tie. This checks the complete batch inventory and returns `reference_checked=false`. A cancelled, failed or incomplete job cannot be aggregated. Filter and paginate after aggregation.
+
+To compare against native CSiBridge, use `verify_bridge_envelope` with `job_id`, `confirm_execution=true` and optional `seconds` (native process deadline, 1 to 3600). Set the gateway deadline higher to allow time for file checks and read-back. This requires a license and retained source files. Optional `include_audits=true` returns visible evidence counts on the copy. Use the returned `reference` with `get_bridge_envelope` for the remaining rows. A comparison failure never falls back to the provisional result.
+
+The regression harness can also generate an uninterrupted reference with `dotnet run --project RegressionTests -c Release -- --bridge-reference JOB_ID 400`. This runs licensed design on a disposable copy. Pass the resulting temporary directory basename as `reference` instead of `batch` to `get_bridge_envelope`. A missing or changed reference, differing source, incomplete job, missing control or different concurrent value blocks the entire combined query before filtering. A reference can be reused for a finer partition of the identical input. Keep the reference directory and both jobs. The combined result compares displayed values only. Empty `ReferenceRows` identifies an additional tied controller. The reference identifies the native choice. Hidden precision and general batch equivalence remain unverified.
+
 ## Read a single bridge batch
 
 Use the CSiBridge full, analysis or results profile. Obtain a local job ID from `list_bridge_design_jobs` in full or analysis. Call `get_bridge_envelope` without a CSI connection. Replace the placeholder ID and use an exact native station string.
@@ -211,7 +246,7 @@ Use the CSiBridge full, analysis or results profile. Obtain a local job ID from 
 {"job_id":"<local job ID>","batch":1,"station":"6","side":"Before","field":"DemandMin","limit":20}
 ```
 
-The batch is one-based and required. Only a verified batch of an inactive completed, failed or cancelled job is eligible. The gateway checks that result file against the manifest, source evidence, assignments, schema and coverage. The job-level coverage flag comes from the manifest. Other result files and current BDB contents are outside the query. For all verified batches use `export_bridge_design_diagnostics`.
+For a single batch, supply its one-based index. Only a verified batch of an inactive completed, failed or cancelled job is eligible. The gateway checks that result file against the manifest, source evidence, assignments, schema and coverage. The job-level coverage flag comes from the manifest. Other result files and current BDB contents are outside the query. For all verified batches use `export_bridge_design_diagnostics`.
 
 Optional filters use exact text for request, station, side, girder, part, point and field. Omit filters to discover native labels. Read `available_fields`, `total` and `controls`. Pass `next_cursor` as `cursor` until absent or null. The page limit is 1 to 100. A page can split ties. A zero match count is not a zero demand.
 
@@ -221,3 +256,36 @@ Optional filters use exact text for request, station, side, girder, part, point 
 - Each provisional control includes the demand set, combination, step, distinct tie count, source file, one-based row and retained fingerprints. Never merge these values into a design verdict.
 
 For a connected model, `get_bridge_design_status` and `get_bridge_design_diagnostics` summarize all visible station rows for the named bridge. Each request shows up to ten unsuccessful rows with their original table indices. The raw station preview retains its multi-bridge scope. The diagnostics variant adds demand counts and request-specific issues. Review the full demand audit for model-wide findings.
+
+## Engineering workflows in development
+
+Start with `get_model_profile` and confirm the active file, product and units. Read the analysis state before interpreting a result. The following tools inspect visible CSI table rows. Design output usually requires a completed design run in CSI.
+
+| Product | Read-only checks |
+|---|---|
+| ETABS | `audit_seismic_design`, `audit_concrete_design`, `audit_punching_shear`, `audit_mass_source`, `audit_diaphragms`, `audit_pdelta` |
+| SAP2000 | `audit_steel_design`, `audit_nonlinear_analysis`, `audit_response_spectrum`, `audit_buckling_stability` |
+| CSiBridge | `audit_bridge_rating`, `audit_bridge_fatigue`, `audit_bridge_bearings`, `audit_bridge_deflection`, `audit_prestress_losses`, `audit_construction_sequence` |
+
+Start with `{"limit":5}`. Inspect `tables`, `counts`, `unavailable_tables`, `unreadable` and `metrics_available`. Set `table` to an exact key and `filter` to exact native field values. Use `case` for case-bearing rows. Follow `next_cursor` for details. Metrics cover all matching rows, including rows outside the page. Issues include up to 100 examples. A missing metric or unavailable design table leaves that check unresolved. Table keys vary by CSI version and design code. These checks do not establish code compliance.
+
+- For seismic screening, supply a case, `axis` (FX or FY) and positive `target_shear` in present units. The suggested multiplier uses the absolute peak. No case is changed.
+- `limits` maps native field names to user-supplied absolute maxima. Use `vertical` and `uplift_sign` together for bearing reactions. For deflection supply `span` and `span_ratio` together. Restrict joint displacements to the intended joint using `filter`. The tool checks displacement magnitude without subtracting support settlement.
+- Diaphragm connectivity is model-wide. Check individual diaphragm boundaries and transfers separately. Stage changes compare consecutive visible peaks, whose controlling objects may differ.
+
+### Generation and inspection
+
+Use `preview_load_combinations` with `{"template":"linear-v1","combinations":[{"name":"Trial","factors":{"DEAD":1.1,"LIVE":1.2}}]}`. Replace examples with project factors and exact load case names. The alternative `envelope-v1` creates an envelope. Review the plan before supplying the same input and `approved_plan` to `create_load_combinations`. Existing names are rejected. Generated objects are read back. Writes are non-atomic. Saved models can be checkpointed before writing, which may save pending changes. Unsaved models have no file recovery point.
+
+- Building plans accept `x_widths`, `y_widths`, `story_heights`, `beam_section`, `foundation`, `wall` and `wall_bays`. Openings omit whole slab bays by zero-based i and j and one-based story.
+- In empty SAP2000, `generate_industrial_structure` previews a pitched hall with `section`, `bays`, `spacing`, `span`, `height` and `rise`. Add `approved_plan` only after reviewing the geometry. The truss option adds triangulation. Connections remain rigid and require separate review.
+- `solve_section_candidates` runs analysis and native steel design on disposable copies of the last saved model. Supply `frames`, `sections` (1 to 12 existing steel sections), `case`, `joint`, `component` (U1, U2 or U3), current `units`, positive `max_utilization` and `max_displacement`, and `confirm_execution=true`. All selected frames receive the same section. All enabled analysis cases must finish. The named case controls only the monitored joint displacement. Steel design follows the saved preferences and combinations. The default objective is gross member mass in consistent model units. Supply `costs` as a section-to-total-cost map to minimize cost. Review native warnings, nonselected members and the rest of the structure separately. No recommendation is returned when every trial fails a constraint. Save pending edits first and use a self-contained model. The worker requires an available license.
+- `optimize_sections` ranks supplied candidate results by mass or cost. Include section, source, utilization, displacement and the objective value in each candidate. Use common units, load cases and constraints. It does not run a solver.
+- `audit_mesh_quality` inspects area object boundaries, including duplicate faces, edge use, warping and hanging joints. Internal solver mesh subdivisions are outside its scope.
+- `render_model_3d` produces a local HTML frame viewer. Supply a previous snapshot ID as `baseline` to compare member IDs, endpoints and assigned section names. It rereads the current frame inventory. Optional overlays include deformed, M3, V2, P and utilization.
+- In CSiBridge, `render_influence_line` takes a visible influence table with field names and filter, or ordered x,y points. Supply a label with units. Keep one response series per plot.
+- A successful combined bridge query archives its matching uninterrupted reference in the job folder. `cleanup_bridge_design_job` with `purge_cache=true` also clears derived comparisons. The original evidence stays available.
+
+### Report presentation
+
+For `review_model` and `export_engineering_report`, set `paper` to A4, A3 or Letter and optionally supply `project`, `organization`, `author` and `cover`. Open `dashboard.html` for the outcome overview and links. Check `render.json` for the selected renderer and fallback status. `plain_pdf=true` skips browser printing and uses escaped text without a diagram or cover.

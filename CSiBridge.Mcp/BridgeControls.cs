@@ -48,14 +48,17 @@ internal static class BridgeControls
                 (counts.Count!=parsed.Count || parsed.Any(pair=>(int?)counts[pair.Key]!=pair.Value.Count)))
                 throw new InvalidDataException($"Batch {batch} table counts changed");
             BridgeBatches.ValidateCoverage(parsed["status"],scope,evidence["cuts"]!.Deserialize<HashSet<BridgeBatches.Cut>>()!);
-            if (tables.Count != types.Count + 1) throw new InvalidDataException("Incomplete table set");
-            BridgeEvidence.ValidateRows((string)evidence["identity"]!["Bridge"]!,parsed);
+            bool steel=SteelBatches.Family(types)!=null;
+            if (steel) SteelBatches.Validate((string)evidence["identity"]!["Bridge"]!,types,scope,parsed);
+            else if (tables.Count != types.Count + 1) throw new InvalidDataException("Incomplete table set");
+            if (!steel) BridgeEvidence.ValidateRows((string)evidence["identity"]!["Bridge"]!,parsed);
             foreach (var (table, data) in tables)
             {
                 if (table == "status") continue;
-                var request = types.Single(pair => table.EndsWith(" - "+pair.Value.Replace("CTBeam","ConcTBeam")
+                if (steel && !SteelBatches.HasRatio(table)) continue;
+                var request = steel ? SteelBatches.Tables(types).Single(p=>table.EndsWith(" - "+p.Key,StringComparison.Ordinal)).Value : types.Single(pair => table.EndsWith(" - "+pair.Value.Replace("CTBeam","ConcTBeam")
                     .Replace("Shear","Shear-Result"),StringComparison.Ordinal)).Key;
-                BridgeBatches.ValidateCoverage(parsed[table],[request],scope[request],false);
+                if(!steel) BridgeBatches.ValidateCoverage(parsed[table],[request],scope[request],false);
                 int row = 0;
                 var shearLocations=new HashSet<(string,string,string)>();
                 var flagged=new HashSet<(string,string,string)>();
@@ -71,12 +74,20 @@ internal static class BridgeControls
                         var set = Text(r,"DSet"+suffix);
                         var combo = Text(r,"Combo"+suffix);
                         if (!allowed.TryGetValue((request,set),out var combos) || !combos.Contains(combo)) throw new InvalidDataException($"Missing control {table} row {row}");
-                        var rec = new Record(batch,batch==0?"reference/results.json":$"batch-{batch}/results.json",row,set,combo,Text(r,"Step"),Value(r,field),
+                        var rec = new Record(batch,batch==0?"reference/results.json":$"batch-{batch}/results.json",row,set,combo,steel ? Text(r,"StepType")+"/"+Text(r,"Step") : Text(r,"Step"),Value(r,field),
                             associated.ToDictionary(x=>x,x=>Value(r,x)));
                         if (!groups.TryGetValue(key,out var entries)) groups[key] = entries = new();
                         entries.Add(rec);
                     }
-                    if (table.EndsWith("Flexure",StringComparison.Ordinal))
+                    if (steel)
+                    {
+                        var fields=r.AsObject().Select(p=>p.Key).Where(k=>k is not
+                            ("Station" or "DCRatio" or "GirderDist" or "BridgeCut" or "Step" or "DSet" or "Combo" or "Request" or "BridgeObj" or "Girder") &&
+                            double.TryParse(Text(r,k).Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out var value) &&
+                            double.IsFinite(value)).Order(StringComparer.Ordinal).ToArray();
+                        Add("DCRatio","",fields);
+                    }
+                    else if (table.EndsWith("Flexure",StringComparison.Ordinal))
                     {
                         Add("DemandMax","Max","ResistPos");
                         Add("DemandMin","Min","ResistNeg");

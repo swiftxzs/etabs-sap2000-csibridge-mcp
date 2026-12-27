@@ -18,13 +18,19 @@ internal static class BridgeBatches
         if (!ok) throw new CsiError(message, CsiErrorCode.VERIFICATION_FAILED);
     }
 
-    internal static Part[] Plan(Demand[] demands, Member[] members, int size)
+    internal static Part[] Plan(Demand[] demands, Member[] members, int size, bool steel = false)
     {
         Require(size is >= 1 and <= 8 && demands.Length > 0 &&
             demands.All(d => d.Request != "" && d.Set != "" && d.Combo != "") &&
             demands.DistinctBy(d => (d.Request.ToUpperInvariant(), d.Set.ToUpperInvariant())).Count() == demands.Length,
             "Expected unique, combination-based demand sets.");
-        var groups = demands.GroupBy(d => d.Request, CI).Select(g => g.ToArray()).ToArray();
+        var fixedSets = steel ? demands.Where(SteelBatches.IsDependency).ToArray() : [];
+        if (steel)
+            foreach (var group in demands.GroupBy(d=>d.Request,CI))
+                Require(group.Count()>2 && group.Count(SteelBatches.IsDependency)==2 &&
+                    group.Where(SteelBatches.IsDependency).Select(d=>d.Combo).Distinct(CI).Count()==2,
+                    "Steel requests require distinct Mdnc and Mdc dependencies plus ordinary demand sets.");
+        var groups = demands.Except(fixedSets).GroupBy(d => d.Request, CI).Select(g => g.ToArray()).ToArray();
         int count = (groups.Max(g => g.Length) - 1) / size + 1;
         Require(count <= 64, "More than 64 design partitions requested.");
         var lookup = members.ToLookup(m => m.Parent, CI);
@@ -32,6 +38,7 @@ internal static class BridgeBatches
         {
             // Every request must remain runnable, even when it has fewer sets.
             var subset = groups.SelectMany(g => g.Where((_, j) => j % count == i).DefaultIfEmpty(g[0])).ToArray();
+            if (steel) subset=demands.Where(d=>SteelBatches.IsDependency(d) || subset.Contains(d)).ToArray();
             var keep = new HashSet<string>(CI);
             var stack = new HashSet<string>(CI);
             void Visit(string key)
@@ -167,16 +174,28 @@ internal static class BridgeBatches
         var keys = CsiBridgeCom.RowsFromColumns(inventory, CsiBridgeCom.CountKey(inventory)).Select(r => Field(r, "TableKey"))
             .Where(k => k.StartsWith("Bridge Super Design ", StringComparison.Ordinal)).ToArray();
         var tables = new Dictionary<string, List<Row>> { ["status"] = status };
-        foreach (var (request, type) in types)
+        if (SteelBatches.Family(types)!=null)
         {
-            var suffix = type.Replace("CTBeam", "ConcTBeam").Replace("Shear", "Shear-Result");
-            var key = keys.SingleOrDefault(k => k.EndsWith(" - " + suffix, StringComparison.Ordinal))
-                ?? throw new CsiError("Missing or unsupported design table " + suffix);
-            var rows = Own(key);
-            ValidateCoverage(rows, new Dictionary<string, HashSet<Cut>> { [request] = scope[request] }, null);
-            tables.Add(key, rows);
+            foreach(var suffix in SteelBatches.Tables(types).Keys)
+            {
+                var key=keys.Single(k=>k.EndsWith(" - "+suffix,StringComparison.Ordinal));
+                tables.Add(key,Own(key));
+            }
+            SteelBatches.Validate(name,types,scope,tables);
         }
-        BridgeEvidence.ValidateRows(name, tables);
+        else
+        {
+            foreach (var (request, type) in types)
+            {
+                var suffix = type.Replace("CTBeam", "ConcTBeam").Replace("Shear", "Shear-Result");
+                var key = keys.SingleOrDefault(k => k.EndsWith(" - " + suffix, StringComparison.Ordinal))
+                    ?? throw new CsiError("Missing or unsupported design table " + suffix);
+                var rows = Own(key);
+                ValidateCoverage(rows, new Dictionary<string, HashSet<Cut>> { [request] = scope[request] }, null);
+                tables.Add(key, rows);
+            }
+            BridgeEvidence.ValidateRows(name, tables);
+        }
         BridgeJob.Atomic(Path.Combine(folder, "results.json"), JsonSerializer.Serialize(new { schema_version = 2, evidence, tables }));
         return new Row { ["rows"] = tables.ToDictionary(t => t.Key, t => t.Value.Count), ["requests_completed"] = types.Count };
     }
@@ -241,7 +260,8 @@ internal static class BridgeBatches
                 .ToDictionary(r => Field(r, "DesReqName"), r => Field(r, "CheckType"));
             var family = new[] { "CBox2", "CTBeam", "PCComp" }.SingleOrDefault(f =>
                 types.Values.ToHashSet().SetEquals(new[] { f + "Flexure", f + "Shear", f + "Stress" }));
-            Require(types.Count == 3 && family != null, "Expected concrete box, tee or precast I flexure, shear and stress requests.");
+            bool steel=SteelBatches.Family(types)!=null;
+            Require(steel || types.Count == 3 && family != null, "Expected concrete box, tee, precast I or staged composite steel I/U requests.");
             var active = BridgeEvidence.Read(source, name);
             CodeWarning(active.Code);
             var demands = Demands(source, types.Keys);
@@ -250,7 +270,7 @@ internal static class BridgeBatches
             var scope = Scope(BridgeDemands.Table(source, "Bridge DesReqSuper 02 - Station Ranges"), types.Keys.ToArray(), cuts);
             ValidateInputs(source, name, types.Keys.ToArray(), demands, members, cuts, scope);
             Require(types.Keys.ToHashSet().SetEquals(demands.Select(d => d.Request)), "Unexpected demand requests.");
-            var plan = Plan(reverse ? demands.Reverse().ToArray() : demands, members, testSize ?? (family == "PCComp" ? 8 : 1));
+            var plan = Plan(reverse ? demands.Reverse().ToArray() : demands, members, testSize ?? (family == "PCComp" ? 8 : 1),steel);
             var receipt = source.SavedAnalysis;
             Require(previous != null || receipt != null && CI.Equals(receipt.Path, path) && source.AnalyzedRevision == source.ModelRevision,
                 "Unverified analysis. Run run_analysis and save_model in this session before batching.");

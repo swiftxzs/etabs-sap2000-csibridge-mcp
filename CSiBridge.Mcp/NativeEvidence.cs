@@ -64,6 +64,7 @@ internal static class NativeEvidence
         if (c.ProductCfg.IsEtabs || c.UnifiedMode)
         {
             StoryAudit.Register(server,c);
+            WallAudit.Register(server,c);
             Tables("get_story_drifts","Story Drifts","Story Max Over Avg Drifts");
             Tables("get_story_forces","Story Forces");
             Tables("get_story_stiffness","Story Stiffness");
@@ -72,9 +73,10 @@ internal static class NativeEvidence
             Tables("get_pier_spandrel_results","Pier Design","Spandrel Design");
             Tables("get_modal_mass_participation","Modal Participating Mass Ratios");
         }
+        if (!c.ProductCfg.IsBridge || c.UnifiedMode) StructuralTools.RegisterGeneration(server,c);
         if (c.ProductCfg.IsSap2000 || c.UnifiedMode)
         {
-            StructuralTools.RegisterGeneration(server,c);
+
             SapDiagnostics.Register(server,c);
             Tables("get_hinge_states","Hinge Results","Hinge States","Hinge State","Hinge Deformation");
             Tables("get_buckling_modes","Buckling Factors","Buckling Modes");

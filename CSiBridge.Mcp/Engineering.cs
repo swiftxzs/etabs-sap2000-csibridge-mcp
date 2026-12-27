@@ -48,7 +48,7 @@ internal sealed class Engineering(McpServer server, CsiBridgeCom com, TargetSafe
     internal Access Classify(McpToolDef tool, JsonObject a) => tool.Name switch
     {
         "call_api" => Capabilities.Inspect(com, a).Role,
-        "run_analysis" or "run_design" or "run_bridge_design_batches" or "start_bridge_design_job" or "resume_bridge_design_job" or "cancel_bridge_design_job" => Access.Execute,
+        "verify_bridge_envelope" or "solve_section_candidates" or "run_analysis" or "run_design" or "run_bridge_design_batches" or "start_bridge_design_job" or "resume_bridge_design_job" or "cancel_bridge_design_job" => Access.Execute,
         "new_blank_model" or "new_bridge_model" or "open_model" => Access.Replace,
         "manage_checkpoints" when (string?)a["action"] == "restore" => Access.Replace,
         "manage_checkpoints" when (string?)a["action"] == "list" => Access.Read,
@@ -142,7 +142,7 @@ internal sealed class Engineering(McpServer server, CsiBridgeCom com, TargetSafe
     {
         var role = Authorize(tool, a);
         string name = tool.Name;
-        if (role <= Access.Read || name is "batch_execute" or "run_baked_tool" or "record_change"
+        if (role <= Access.Read || name is "verify_bridge_envelope" or "batch_execute" or "run_baked_tool" or "record_change"
             or "cancel_bridge_design_job" or "cleanup_bridge_design_job" or "select_objects" or "accept_bake_suggestion" or "save_baked_tool" or "delete_baked_tool" or "connect" or "save_checkpoint"
             || name == "manage_checkpoints" && role != Access.Replace)
             return await tool.Handler(a);
@@ -187,6 +187,23 @@ internal sealed class Engineering(McpServer server, CsiBridgeCom com, TargetSafe
             return true;
         });
 
+        // Reject stale approvals before a checkpoint can save pending model changes.
+        // The write handler checks the digest again immediately before mutation.
+        if (name is "generate_structure" or "generate_industrial_structure" or "create_load_combinations")
+        {
+            if (name == "generate_industrial_structure" && a["approved_plan"] == null)
+                return await tool.Handler(a);
+            var previewArgs = a.DeepClone().AsObject();
+            previewArgs.Remove("approved_plan");
+            var preview = tool;
+            if (name != "generate_industrial_structure" &&
+                !server.TryGetTool(name == "generate_structure" ? "preview_structure" : "preview_load_combinations", out preview))
+                throw new ArgumentException("Enable the corresponding preview tool before writing");
+            var plan = JsonSerializer.SerializeToNode(await preview.Handler(previewArgs));
+            if (plan?["approved_plan"] == null || !JsonNode.DeepEquals(plan["approved_plan"], a["approved_plan"]))
+                throw new ArgumentException("Preview the current plan and confirm its digest");
+        }
+
         Record("started");
         try
         {
@@ -203,7 +220,7 @@ internal sealed class Engineering(McpServer server, CsiBridgeCom com, TargetSafe
                 {
                     if (!string.Equals(model, (string?)com.ModelFile(), StringComparison.OrdinalIgnoreCase))
                         throw new CsiError("Target changed before checkpoint", CsiErrorCode.MODEL_CHANGED);
-                    bool save = role >= Access.Destructive || (bool?)a["checkpoint_before"] == true;
+                    bool save = name is "generate_structure" or "generate_industrial_structure" or "create_load_combinations" || role >= Access.Destructive || (bool?)a["checkpoint_before"] == true;
                     if (name == "disconnect" && role == Access.Replace && a["preserve_job_id"] is JsonNode jobId)
                     {
                         if (!com.ProductCfg.IsBridge || !com.IsModelLocked() || model == null)
@@ -229,7 +246,7 @@ internal sealed class Engineering(McpServer server, CsiBridgeCom com, TargetSafe
             var result = await tool.Handler(a);
             after = await com.Sta.RunAsync(() =>
             {
-                if (name is not ("run_bridge_design_batches" or "start_bridge_design_job" or "resume_bridge_design_job") && (long?)before["model_revision"] == com.ModelRevision)
+                if (name is not ("solve_section_candidates" or "run_bridge_design_batches" or "start_bridge_design_job" or "resume_bridge_design_job") && (long?)before["model_revision"] == com.ModelRevision)
                 {
                     // A completed SAP design changes design output while retaining the locked analysis.
                     bool preserve = com.AnalyzedRevision == com.ModelRevision &&
@@ -274,10 +291,16 @@ internal sealed class Engineering(McpServer server, CsiBridgeCom com, TargetSafe
             if (result is Dictionary<string, object?> map) map["change"] = Audit("observed");
             return result;
         }
-        catch
+        catch(Exception error)
         {
             com.MarkUncertain();
             Record("unverified");
+            if(name is "generate_structure" or "generate_industrial_structure" or "create_load_combinations" && error is not OperationCanceledException)
+            {
+                string recovery=checkpoint==null ? "Inspect the unsaved model before retrying." :
+                    $"Inspect changes. To revert, use manage_checkpoints restore with checkpoint_id {checkpoint.Id} and confirm the active target.";
+                throw new CsiError($"{name} interrupted. Partial edits possible. {McpServer.SafeMessage(error)} {recovery}",CsiErrorCode.VERIFICATION_FAILED);
+            }
             throw;
         }
     }

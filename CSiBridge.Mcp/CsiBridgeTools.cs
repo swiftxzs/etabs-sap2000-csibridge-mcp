@@ -34,6 +34,8 @@ public static class CsiBridgeTools
         var prod = com.ProductCfg;
         bool unified = com.UnifiedMode;
         StructuralTools.Register(server, com);
+        EngineeringAudits.Register(server,com);
+        StructuralTools.RegisterExtensions(server,com);
         NativeEvidence.Register(server, com);
         ResultControls.Register(server, com);
         RevisionTools.Register(server, com);
@@ -424,16 +426,54 @@ public static class CsiBridgeTools
         });
         server.AddTool(new McpToolDef
         {
+            Name = "verify_bridge_envelope", Toolset = "bridge",
+            Description = "Run uninterrupted CSiBridge design on a disposable copy of a retained job. Check every displayed control and archive the matching reference. Requires confirm_execution.",
+            InputSchema = SchemaBuilder.Object(new() {
+                ["job_id"]=Str("Verified multi-batch job ID"), ["include_audits"]=Bool("Return visible native audit summaries on the disposable copy"), ["seconds"]=SchemaBuilder.Int("Native deadline 1..3600",300)
+            }, ["job_id"]),
+            Handler = async a =>
+            {
+                if (!com.ProductCfg.IsBridge) throw new ArgumentException("Select CSiBridge");
+                string id=RequireStr(a,"job_id");
+                var audits=new Dictionary<string,object?>();
+                void Inspect(CsiBridgeCom copy)
+                {
+                    foreach(var spec in EngineeringAudits.All.Where(s=>s.Product=="csibridge"))
+                    {
+                        StaExecutor.Token.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var summary=EngineeringAudits.Read(copy,spec,new JsonObject { ["limit"]=1 });
+                            audits.Add(spec.Tool,new {counts=summary["counts"], total=summary["total"],
+                                rows_with_metrics=summary["rows_with_metrics"],issues=summary["issue_count"],
+                                unavailable=summary["unavailable_tables"],unreadable=summary["unreadable"]});
+                        }
+                        catch(CsiError e) when(e.Code!=CsiErrorCode.CONNECTION_LOST)
+                        { audits.Add(spec.Tool,new { error=McpServer.SafeMessage(e) }); }
+                    }
+                }
+                if (BridgeJob.Get(id)["batches"]!.AsArray().Count<2) throw new ArgumentException("Expected a multi-batch job");
+                string reference=await BridgeReferenceRun.Run(id,(int?)a["seconds"]??300,
+                    inspect:(bool?)a["include_audits"]==true ? Inspect : null);
+                var result=System.Text.Json.JsonSerializer.SerializeToNode(BridgeDiagnostics.Envelope(id,new JsonObject { ["reference"]=Path.GetFileName(reference), ["limit"]=1 }))!;
+                if(audits.Count>0) result["audits"]=System.Text.Json.JsonSerializer.SerializeToNode(audits);
+                return result;
+            }
+        });
+        server.AddTool(new McpToolDef
+        {
             Name = "get_bridge_envelope", Toolset = "bridge", ReadOnly = true, Idempotent = true,
-            Description = "Read provisional controls for one verified batch of an inactive local bridge job. Exact native text filters. No combined envelope or design verdict.",
+            Description = "Choose batch, combine_batches for provisional extrema over all verified batches, or reference for uninterrupted comparison. No design verdict.",
             InputSchema = SchemaBuilder.Object(new() {
                 ["job_id"]=Str("Retained local bridge job ID"), ["batch"]=SchemaBuilder.Int("One-based verified batch"),
+                ["combine_batches"]=Bool("Aggregate a complete verified job without asserting native equivalence"),
+                ["reference"]=Str("Local csix-uninterrupted-* directory name from --bridge-reference, for complete jobs only"),
                 ["request"]=Str("Exact design request"), ["station"]=Str("Exact native station text"),
                 ["side"]=Str("Native station side"), ["girder"]=Str("Exact girder name"),
                 ["part"]=Str("Girder part"), ["point"]=Str("Stress point"),
                 ["field"]=Str("DemandMin, DemandMax, StressMin, StressMax or DCRatio"),
                 ["cursor"]=SchemaBuilder.Int("Zero-based result offset",0), ["limit"]=SchemaBuilder.Int("1..100",20)
-            }, ["job_id","batch"]),
+            }, ["job_id"]),
             Handler = a => Task.FromResult<object?>(BridgeDiagnostics.Envelope(RequireStr(a,"job_id"),a))
         });
         foreach (string action in new[] { "get_bridge_design_job", "cleanup_bridge_design_job" })
@@ -444,8 +484,10 @@ public static class CsiBridgeTools
                 Name = action, Toolset = "bridge", ReadOnly = !cleanup,
                 Description = cleanup ? "Remove unchanged scratch models for an inactive job with confirm_destructive. Keep results and logs."
                     : "Inspect a local job manifest, batch evidence and recovery instructions without opening CSI.",
-                InputSchema = SchemaBuilder.Object(new() { ["job_id"] = Str("Job ID from list_bridge_design_jobs") }, ["job_id"]),
-                Handler = a => Task.FromResult<object?>(cleanup ? BridgeJob.Cleanup(RequireStr(a, "job_id")) : BridgeJob.Inspect(RequireStr(a, "job_id")))
+                InputSchema = SchemaBuilder.Object(cleanup
+                    ? new() { ["job_id"] = Str("Job ID from list_bridge_design_jobs"), ["purge_cache"] = Bool("Also remove derived reference caches, preserving original evidence") }
+                    : new() { ["job_id"] = Str("Job ID from list_bridge_design_jobs") }, ["job_id"]),
+                Handler = a => Task.FromResult<object?>(cleanup ? BridgeJob.Cleanup(RequireStr(a, "job_id"), purgeCache: (bool?)a["purge_cache"] == true) : BridgeJob.Inspect(RequireStr(a, "job_id")))
             });
         }
         foreach (string toolName in new[] { "start_bridge_design_job", "resume_bridge_design_job", "cancel_bridge_design_job" })
@@ -473,7 +515,7 @@ public static class CsiBridgeTools
         server.AddTool(new McpToolDef
         {
             Name = "run_bridge_design_batches", Toolset = "bridge",
-            Description = "Run concrete box, tee or precast I design on temporary copies of the last saved BDB. Uses the named bridge and its requested station ranges. Requires confirm_execution, run_analysis and an in-place save_model in this session. Allow 1800s tool timeout. Separate envelopes, no structural pass verdict.",
+            Description = "Run concrete box, tee, precast I or staged composite steel I/U design on temporary copies of the last saved BDB. Uses the named bridge and its requested station ranges. Requires confirm_execution, run_analysis and an in-place save_model in this session. Allow 1800s tool timeout. Separate envelopes, no structural pass verdict.",
             InputSchema = SchemaBuilder.Object(new()
             {
                 ["name"] = Str("Exact bridge object name"),

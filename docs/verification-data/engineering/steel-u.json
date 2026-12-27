@@ -1,0 +1,288 @@
+{
+  "schema_version": 1,
+  "job_id": "fb6ce85467af4787824b95541705fd3e",
+  "outcome": "unverified",
+  "comparison_basis": "provisional_exact_displayed",
+  "absolute_tolerance": 0,
+  "relative_tolerance": 0,
+  "reference_job_id": "fb6ce85467af4787824b95541705fd3e",
+  "partition_size": 1,
+  "order": "original",
+  "source": {
+    "Bridge": "BOBJ1",
+    "Build": "27.1.0.3731",
+    "Code": "AASHTO LRFD 2020",
+    "Units": "kN_m_C"
+  },
+  "counts": {
+    "provisional_additional_ties": 114,
+    "provisional_equal": 6
+  },
+  "combined_report": false,
+  "reference_seconds": 55.7492923,
+  "reference_sha256": "3913C2323D3647456F09C190155FB1DA8AFEB1677552366C1ACA23A06E2A3188",
+  "source_files": [
+    {
+      "Extension": ".BDB",
+      "Bytes": 34149,
+      "Sha256": "AA292D872942007D4A69017D1BD03F399643B610484948B91661D2F46D673F4A"
+    },
+    {
+      "Extension": ".K_0",
+      "Bytes": 18325,
+      "Sha256": "ECBD0082BE5DCDE7DD5494EDE15CBC8FD649720AEFF0A8F57C6EEFB1E8F0D5BE"
+    },
+    {
+      "Extension": ".K_E",
+      "Bytes": 256,
+      "Sha256": "349D3A41AE8B78C2837EF625C16CFA0F034B1761F65A2E26B18881773610F0D7"
+    },
+    {
+      "Extension": ".K_G",
+      "Bytes": 560,
+      "Sha256": "7363418B2EAA400EE906818293986472F6AB8C944CAC2799AF3BE819FF2ACB77"
+    },
+    {
+      "Extension": ".K_I",
+      "Bytes": 888,
+      "Sha256": "BD4CF3B02A64DD9212D65B56987383F14D1F04B2B5363A9853AC522A049982A3"
+    },
+    {
+      "Extension": ".K_J",
+      "Bytes": 1776,
+      "Sha256": "F82E7CC2E0CAF8C48C4706D9A2D3F592C3DCC3F330B846A32D980AB5A7A895DD"
+    },
+    {
+      "Extension": ".K_L",
+      "Bytes": 0,
+      "Sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "Extension": ".K_M",
+      "Bytes": 1056,
+      "Sha256": "A121409982A397AA0EBC28E59663FE7B34D3114C9102C2C5C25F49F19CC14F67"
+    },
+    {
+      "Extension": ".MSH",
+      "Bytes": 10491,
+      "Sha256": "0A74FE641A6DD31B8ABD0E3E8EFCA7D1A28C1B5FAFBD6849ADB8A376162F0BB8"
+    },
+    {
+      "Extension": ".Y",
+      "Bytes": 47831,
+      "Sha256": "ACFA1D0FF47BE97ED3874DBB260B8E2E2152BF0D48F702FBA17C10ACC552C014"
+    },
+    {
+      "Extension": ".Y$$",
+      "Bytes": 1063,
+      "Sha256": "FBEB47EA98ABF1F60AD3A35CA11745AAC8C06F7877801E68348FBA693E3EE2B4"
+    },
+    {
+      "Extension": ".Y00",
+      "Bytes": 117504,
+      "Sha256": "5C47F764B47928532918C5557A261BD6FF85898D70F5E54A6CF84AD3BDE96758"
+    },
+    {
+      "Extension": ".Y01",
+      "Bytes": 24480,
+      "Sha256": "197016F5F7B4DAB44B14448CB231A3026E7E5D6C8941916A9B5448A2426D7654"
+    },
+    {
+      "Extension": ".Y02",
+      "Bytes": 33120,
+      "Sha256": "7B73F213F134696DEFBA56B8055F83D96E804B7A27C8E69F95263C16B9E0BEA7"
+    },
+    {
+      "Extension": ".Y03",
+      "Bytes": 24480,
+      "Sha256": "197016F5F7B4DAB44B14448CB231A3026E7E5D6C8941916A9B5448A2426D7654"
+    },
+    {
+      "Extension": ".Y04",
+      "Bytes": 47616,
+      "Sha256": "9D38DC9A47828F24798B62E4518124FDB5C8AE5E9F3CF914E85C33D89A6F84AF"
+    },
+    {
+      "Extension": ".Y05",
+      "Bytes": 156236,
+      "Sha256": "DF75335159B99B1130B72F931465B925735A297926C26234183FFBBEC896B5EE"
+    },
+    {
+      "Extension": ".Y06",
+      "Bytes": 86904,
+      "Sha256": "4F19A19A4BED225898D07BB5398285E1EBAA296761A854E94623E8955EE7DE4A"
+    },
+    {
+      "Extension": ".Y07",
+      "Bytes": 58364,
+      "Sha256": "177B20817812FF4196F0CA3643E423BBD1650102128C0898423D46F557660A4B"
+    },
+    {
+      "Extension": ".Y08",
+      "Bytes": 219903,
+      "Sha256": "18AD5F756F27D3CBC93E797D0127139BED0155B0EDA511A2191A3F6B28D0CDD3"
+    },
+    {
+      "Extension": ".Y09",
+      "Bytes": 19584,
+      "Sha256": "E3981B7D94FD94F0FEA6494F3F76F7190EA95CFEE7E747FE021A96710D9525AF"
+    },
+    {
+      "Extension": ".Y_",
+      "Bytes": 97433,
+      "Sha256": "E510F6566B17529152B3E25AA1CD21A14B7A566066C9F948E1DC600CE1F894B9"
+    },
+    {
+      "Extension": ".Y_1",
+      "Bytes": 48,
+      "Sha256": "6172FF2935CB7C1D95F7F41668445ECD0315718EF734B04AF3E4F0F928729C5C"
+    }
+  ],
+  "cuts": [
+    {
+      "Station": "0",
+      "Side": "After"
+    },
+    {
+      "Station": "6",
+      "Side": "Before"
+    },
+    {
+      "Station": "6",
+      "Side": "After"
+    },
+    {
+      "Station": "12",
+      "Side": "Before"
+    },
+    {
+      "Station": "12",
+      "Side": "After"
+    },
+    {
+      "Station": "18",
+      "Side": "Before"
+    },
+    {
+      "Station": "18",
+      "Side": "After"
+    },
+    {
+      "Station": "24",
+      "Side": "Before"
+    }
+  ],
+  "batches": [
+    {
+      "batch": 1,
+      "assignments": [
+        {
+          "Request": "Service",
+          "Set": "Mdnc Combo",
+          "Combo": "Mdnc"
+        },
+        {
+          "Request": "Service",
+          "Set": "Mdc Combo",
+          "Combo": "Mdc"
+        },
+        {
+          "Request": "Service",
+          "Set": "DSet1",
+          "Combo": "SerIGroup1"
+        },
+        {
+          "Request": "Strength",
+          "Set": "Mdnc Combo",
+          "Combo": "Mdnc"
+        },
+        {
+          "Request": "Strength",
+          "Set": "Mdc Combo",
+          "Combo": "Mdc"
+        },
+        {
+          "Request": "Strength",
+          "Set": "DSet1",
+          "Combo": "StrIGroup1"
+        }
+      ],
+      "combinations": [
+        "Mdnc",
+        "Mdc",
+        "Ser-I1",
+        "Ser-I2",
+        "SerIGroup1",
+        "Str-I1",
+        "Str-I2",
+        "Str-I3",
+        "Str-I4",
+        "Str-I5",
+        "Str-I6",
+        "Str-I7",
+        "Str-I8",
+        "StrIGroup1"
+      ],
+      "sha256": "E52432D122F28E90310411B5901B9D9CE5BA9041268290F9D2C8FF8C583F4963"
+    },
+    {
+      "batch": 2,
+      "assignments": [
+        {
+          "Request": "Service",
+          "Set": "Mdnc Combo",
+          "Combo": "Mdnc"
+        },
+        {
+          "Request": "Service",
+          "Set": "Mdc Combo",
+          "Combo": "Mdc"
+        },
+        {
+          "Request": "Service",
+          "Set": "DSet2",
+          "Combo": "Ser-I1"
+        },
+        {
+          "Request": "Strength",
+          "Set": "Mdnc Combo",
+          "Combo": "Mdnc"
+        },
+        {
+          "Request": "Strength",
+          "Set": "Mdc Combo",
+          "Combo": "Mdc"
+        },
+        {
+          "Request": "Strength",
+          "Set": "DSet2",
+          "Combo": "Str-I1"
+        }
+      ],
+      "combinations": [
+        "Mdnc",
+        "Mdc",
+        "Ser-I1",
+        "Str-I1"
+      ],
+      "sha256": "DCC7BFC7A2FEDBB856A182958F0008F7E0E5A2EF870AE211D8EFD044685C16E0"
+    }
+  ],
+  "referenced_cases": 9,
+  "combinations": 129,
+  "assignments": 8,
+  "nested_references": 59,
+  "repeated_assignments": 4,
+  "quantities": [
+    {
+      "field": "DCRatio",
+      "max_absolute_delta": 0,
+      "missing": 0,
+      "outcomes": {
+        "provisional_additional_ties": 114,
+        "provisional_equal": 6
+      }
+    }
+  ],
+  "observations_sha256": "4A2CD4CF629505564BECABAB6ECCB09B254D930B009640BD04A0341A56461C0A"
+}

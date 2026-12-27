@@ -27,7 +27,7 @@ internal sealed class WorkflowSuggestions
         lock(counts) return counts.Where(x=>x.Value>=2).ToDictionary();
     }
 
-    internal void Register(McpServer server, ToolBaker baker, Func<string> productProvider)
+    internal void Register(McpServer server, ToolBaker baker, Func<string> productProvider,CsiBridgeCom? com=null)
     {
         server.AddTool(new McpToolDef {
             Name="list_bake_suggestions", Toolset="toolbaker", ReadOnly=true,
@@ -54,6 +54,6 @@ internal sealed class WorkflowSuggestions
                 return Task.FromResult<object?>(baker.Save(name,"Reviewed read-only batch",[],steps,productProvider(),createOnly:true));
             }
         });
-        Benchmark.Register(server, productProvider);
+        Benchmark.Register(server, productProvider,com);
     }
 }

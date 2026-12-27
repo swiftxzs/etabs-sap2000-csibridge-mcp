@@ -161,11 +161,12 @@ internal static class BridgeComparison
         var members=source["members"]!.Deserialize<BridgeBatches.Member[]>()!;
         var batches=job["batches"]!.AsArray();
         if (batches.Count<2) throw new InvalidDataException("Expected a genuine split");
-        int maxSets=assignments.GroupBy(d=>d.Request).Max(g=>g.Count());
+        bool steel=SteelBatches.Family(source["types"]!.Deserialize<Dictionary<string,string>>()!)!=null;
+        int maxSets=assignments.Where(d=>!steel || !SteelBatches.IsDependency(d)).GroupBy(d=>d.Request).Max(g=>g.Count());
         int size=new[]{1,2,4,8}.Single(n=>(maxSets+n-1)/n==batches.Count);
         bool Matches(BridgeBatches.Demand[] demands)
         {
-            var plan=BridgeBatches.Plan(demands,members,size);
+            var plan=BridgeBatches.Plan(demands,members,size,steel);
             return plan.Length==batches.Count && plan.Select((part,i)=>
                 part.Demands.SequenceEqual(batches[i]!["assignments"]!.Deserialize<BridgeBatches.Demand[]>()!) &&
                 part.Keep.SetEquals(batches[i]!["combinations"]!.Deserialize<string[]>()!)).All(ok=>ok);

@@ -124,6 +124,37 @@ internal static class ReleaseEvidence
         }
         Console.WriteLine($"Published observations {matches}, provisional derived eigenvalues {derived}");
         ValidateBridges(root);
+        ValidateEngineering(Path.Combine(root,"engineering"));
+    }
+
+    static void ValidateEngineering(string root)
+    {
+        foreach(var (family,expected) in new[]{("box",264),("precast",504),("steel-i",224),("steel-u",120)})
+        {
+            var summary=JsonNode.Parse(File.ReadAllBytes(Path.Combine(root,family+".json")))!;
+            string csv=Path.Combine(root,family+".csv");
+            Require(BridgeEvidence.Hash(csv)==(string?)summary["observations_sha256"] &&
+                (string?)summary["source"]?["Units"]=="kN_m_C" && summary["batches"]!.AsArray().Count==2,
+                "Unexpected engineering evidence "+family);
+            using var parser=new TextFieldParser(csv);
+            parser.SetDelimiters(",");
+            parser.ReadFields();
+            int count=0,ties=0;
+            while(!parser.EndOfData)
+            {
+                var row=parser.ReadFields()!;
+                Require(row.Length==14 && row[7]==row[8] && row[9]=="0" && row[10]=="unverified" &&
+                    row[11] is "provisional_equal" or "provisional_additional_ties", "Displayed control changed "+family);
+                static string Controller(string s)=>s[(s.IndexOf(' ')+1)..];
+                var observed=row[13].Split(" | ").Select(Controller).ToHashSet();
+                Require(row[12].Split(" | ").Select(Controller).All(observed.Contains),"Missing native controller "+family);
+                if(row[11]=="provisional_additional_ties") ties++;
+                count++;
+            }
+            Require(count==expected && (int?)summary["counts"]?["provisional_additional_ties"]==ties &&
+                (int?)summary["counts"]?["provisional_equal"]==count-ties,"Engineering coverage "+family);
+            Console.WriteLine($"{family}: {count} displayed reference controls recovered, {ties} locations with additional ties.");
+        }
     }
 
     static void ValidateBridges(string root)
@@ -286,6 +317,6 @@ internal static class ReleaseEvidence
             Require(subset.Any(e=>(string?)e["order"]=="original" && (int?)e["partition_size"]==(family=="PCComp"?8:1)) &&
                 subset.Any(e=>(string?)e["order"]=="reverse"),"Missing production or reordered run for "+family);
         }
-        Console.WriteLine($"Checked {entries.Count} bridge records. Combined reporting disabled.");
+        Console.WriteLine($"Checked {entries.Count} historical bridge records. Unrestricted combined reporting remains disabled.");
     }
 }
