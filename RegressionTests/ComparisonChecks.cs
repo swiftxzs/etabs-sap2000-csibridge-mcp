@@ -44,6 +44,8 @@ internal static class ComparisonChecks
             var rows=report["rows"]!.AsArray().Select(r=>r!.AsArray().Select(v=>(string)v!).ToArray()).ToArray();
             Check((int?)report["examples"]==2 && rows.Any(row=>row.Contains("matched")),"Report coverage");
             string html=Read("html"),pdf=Read("pdf");
+            var print = ReportPrint.Layout("CSI verification", rows.ToList(), null, true);
+            Check(pdf.StartsWith("%PDF-") && (pdf.Contains("/ToUnicode") || pdf.Contains("/Courier") && File.ReadAllText(Path.Combine(folder, "render.json")).Contains("plain")), "PDF embedded Unicode mappings");
             using(var archive=System.IO.Compression.ZipFile.OpenRead(Path.Combine(folder,"verification.xlsx")))
             using(var sheet=archive.GetEntry("xl/worksheets/sheet1.xml")!.Open())
             {
@@ -55,11 +57,8 @@ internal static class ComparisonChecks
                     var row=rows[i];
                     Check(exported[i].Elements().Select(c=>c.Value).SequenceEqual(row),"Spreadsheet values");
                     Check(html.Contains("<tr>"+string.Concat(row.Select(x=>"<td>"+System.Net.WebUtility.HtmlEncode(x)+"</td>"))+"</tr>"),"HTML values");
-                    foreach(var chunk in string.Join(" | ",row).Chunk(152))
-                    {
-                        var literal=new string(chunk).Replace("\\","\\\\").Replace("(","\\(").Replace(")","\\)");
-                        Check(pdf.Contains("("+literal+") Tj"),"PDF values");
-                    }
+                    foreach (string value in row)
+                        Check(print.Contains(System.Net.WebUtility.HtmlEncode(value)), "PDF print values");
                 }
             }
             Check(pdf.Contains("%%EOF"),"PDF trailer");

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../CSiBridge.Plugin/InProcessInvoker.cs" Link="InProcessInvoker.cs" />
+    <Compile Include="../CSiBridge.Mcp/PluginEndpoint.cs" Link="PluginEndpoint.cs" />
+  </ItemGroup>
+</Project>

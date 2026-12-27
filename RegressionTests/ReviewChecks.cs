@@ -120,8 +120,8 @@ internal static class ReviewChecks
         finally { CultureInfo.CurrentCulture = savedCulture; }
 
         // Dynamic ModelReview progress stage totals
-        Check(ModelReview.PlannedStageCount(isBridge: false, isEtabs: true, caseCount: 0, bridgeCount: 0) == 4, "ETABS 0-case stages");
-        Check(ModelReview.PlannedStageCount(isBridge: false, isEtabs: true, caseCount: 3, bridgeCount: 0) == 12, "ETABS 3-case stages");
+        Check(ModelReview.PlannedStageCount(isBridge: false, isEtabs: true, caseCount: 0, bridgeCount: 0) == 5, "ETABS 0-case stages");
+        Check(ModelReview.PlannedStageCount(isBridge: false, isEtabs: true, caseCount: 3, bridgeCount: 0) == 13, "ETABS 3-case stages");
         Check(ModelReview.PlannedStageCount(isBridge: true, isEtabs: false, caseCount: 2, bridgeCount: 15) == 16, "CSiBridge capped 10-bridge stages");
         Check(ModelReview.PlannedStageCount(isBridge: false, isEtabs: false, caseCount: 1, bridgeCount: 0) == 7, "SAP2000 1-case stages");
 
@@ -208,15 +208,41 @@ internal static class ReviewChecks
         var bad = JsonNode.Parse("""{"topology":{"isolated_count":1,"component_count":2,"unsupported_components":[{}]},"combinations":{"issue_count":0}}""")!;
         Check(ModelReview.Structure(bad).Count() == 3 && ModelReview.Structure(JsonNode.Parse("""{"topology":{"component_count":1}}""")!).Count() == 0, "Structure notes");
         Check(ModelReview.Issues(JsonNode.Parse("""{"a":{"issues":["x","x"]},"issues":[],"floors":[{"issues":["y"]}]}""")).SequenceEqual(["x", "y"]), "Nested issues");
-        var rows = ModelReview.Rows("SAP2000", JsonNode.Parse("""{"model_file":"C:\\Größe\\橋.sdb","present_units":"kN_m_C"}""")!.AsObject(), ["DEAD"],
-            [new("inspect", "x", "", "failed", ["<b>"], null)]);
+        var demo = new List<Chord>();
+        for (int floor = 0; floor < 3; floor++)
+        {
+            double z = floor * 3;
+            for (int bay = 0; bay <= 3; bay++)
+            {
+                double x = bay * 5;
+                demo.Add(C($"C{floor}{bay}", x, 0, z, x, 0, z + 3));
+                if (bay < 3) demo.Add(C($"B{floor}{bay}", x, 0, z + 3, x + 5, 0, z + 3));
+            }
+        }
+        svg = StructuralTools.Draw(demo.ToArray(), "XZ", "m", ["B11"]);
+        var rows = ModelReview.Rows("SAP2000", JsonNode.Parse("""
+            {"model_file":"C:\\Größe\\橋.sdb","present_units":"kN_m_C","transport":"Offline example","model_locked":true}
+            """)!.AsObject(), ["DEAD", "LIVE"],
+            [new("Inspection", "get_model_profile", "Model", "ok", [], null),
+             new("Geometry", "material_takeoff", "Frame B11", "attention", ["Review highlighted member."], null),
+             new("Results", "verify_analysis", "LIVE", "failed", ["Case <LIVE> has no results."], null),
+             new("Results", "check_equilibrium", "LIVE", "skipped", ["No results available."], null)]);
         var multiSheets = new Dictionary<string, List<string[]>>
         {
             ["Summary"] = rows,
             ["Metrics"] = [["Label", "Value", "Code"], ["Force", "13.86", "001"]]
         };
-        string dir = ReportFiles.Write(folder, "review", "t", rows, new { rows }, true, multiSheets, svg);
-        Check(File.ReadAllText(Path.Combine(dir, "review.pdf")).Contains(@"\\u6A4B") && File.ReadAllText(Path.Combine(dir, "review.html")).Contains("&lt;b&gt;") &&
+        string dir = ReportFiles.Write(folder, "review", "SAP2000 model review", rows, new { rows }, multiSheets, svg);
+        var opts = new JsonObject { ["paper"]="A3", ["cover"]=true, ["author"]="<test>", ["plain_pdf"]=true };
+        var plain = ReportFiles.Write(folder, "review", "Test", rows, new { rows }, options:opts);
+        string dashboard = File.ReadAllText(Path.Combine(plain, "dashboard.html"));
+        Check(dashboard.Contains("A3 landscape") && dashboard.Contains("&lt;test&gt;") && dashboard.Contains("class='cover'") &&
+            File.ReadAllText(Path.Combine(plain, "review.pdf")).Contains("/Courier") &&
+            ReportFiles.Ascii("橋") == @"\u6A4B", "Report options and plain PDF");
+        var pdf = File.ReadAllText(Path.Combine(dir, "review.pdf"));
+        var print = ReportPrint.Layout("SAP2000 model review", rows, svg, false);
+        Check(print.Contains("橋") && print.Contains("class='attention'") && print.Contains("&lt;LIVE&gt;") && print.Contains("class='failed'") && print.Contains(svg), "Print layout");
+        Check(pdf.StartsWith("%PDF-") && (pdf.Contains("/ToUnicode") || pdf.Contains("/Courier") && File.ReadAllText(Path.Combine(dir, "render.json")).Contains("plain")) && File.ReadAllText(Path.Combine(dir, "review.html")).Contains("&lt;LIVE&gt;") &&
             File.ReadAllText(Path.Combine(dir, "review.html")).Contains("橋") && File.ReadAllText(Path.Combine(dir, "review.html")).Contains("<svg"), "Report text and SVG");
         using (var xz = System.IO.Compression.ZipFile.OpenRead(Path.Combine(dir, "review.xlsx")))
         {
@@ -240,6 +266,23 @@ internal static class ReviewChecks
                 CsiBridgeTools.RegisterAll(server, com, docs);
                 RvtStyleTools.RegisterAll(server, com, docs, new TargetSafety(folder), new ToolBaker());
                 string list = (await server.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}"""))!;
+                if (allowed == null)
+                {
+                    using var stream = typeof(ReviewChecks).Assembly.GetManifestResourceStream("contracts.json")!;
+                    var current = JsonNode.Parse(list)!["result"]!["tools"]!.AsArray().ToDictionary(x => (string)x!["name"]!);
+                    foreach (var (name, variants) in JsonNode.Parse(stream)!.AsObject())
+                    foreach (var contract in variants!.AsArray())
+                    {
+                        if (!contract![0]!.AsArray().Any(p => (string?)p == product.Key)) continue;
+                        Check(current.TryGetValue(name, out var tool), $"Missing {product.Key} {name}");
+                        Check(JsonNode.DeepEquals(contract[1], tool!["annotations"]!["readOnlyHint"]), $"Access changed for {name}");
+                        var schema = tool["inputSchema"]!;
+                        foreach (var (key,type) in contract[3]!.AsObject())
+                            Check(schema["properties"]?[key] != null && JsonNode.DeepEquals(type, schema["properties"]![key]!["type"]), $"Changed {name}.{key}");
+                        foreach (var key in schema["required"]?.AsArray() ?? new JsonArray())
+                            Check(contract[2]!.AsArray().Any(k => JsonNode.DeepEquals(k,key)), $"New required field {name}.{key}");
+                    }
+                }
                 return (server.Tools.Count, list.Length);
             }
             var full = await Size(null);

@@ -32,23 +32,36 @@ internal static partial class StructuralTools
         foreach(bool preview in new[]{true,false})
         {
             var props=new Dictionary<string,JsonObject>{
-                ["kind"]=Str("Plane XZ structure",["frame","truss"]), ["bays"]=Int("Number of equal bays"),
-                ["width"]=Num("Bay width"),["height"]=Num("Height"),["section"]=Str("Existing frame section")
+                ["kind"]=Str("XZ or 3D grid",c.ProductCfg.IsEtabs && !c.UnifiedMode ? ["building"] : ["frame","truss","building"]), ["bays"]=Int("Number of equal bays"),
+                ["width"]=Num("Bay width"),["height"]=Num("Height"),["section"]=Str("Existing frame section"),
+                ["x_widths"]=ArrayOf("number","Optional X bay lengths"),["y_widths"]=ArrayOf("number","Y bay lengths"),
+                ["story_heights"]=ArrayOf("number","Story heights, bottom first"),["beam_section"]=Str("Separate beam section"),
+                ["foundation"]=Str("Base mat area property"),["wall"]=Str("Wall property for selected bays"),
+                ["wall_bays"]=ArrayOf("object","Bay objects with i,j,axis X/Y, across all floors, zero based"),
+                ["openings"]=ArrayOf("object","Omit slab bays by zero-based i,j and one-based story"),
+                ["stories"]=Int("Building levels"),["bays_y"]=Int("Building bays in Y"),["depth"]=Num("Y bay spacing"),
+                ["base"]=Str("Base restraints",["free","pinned","fixed"]),["slab"]=Str("Existing slab property"),
+                ["gravity"]=Num("Positive downward uniform pressure on all floor slabs"),
+                ["pattern"]=Str("Existing load pattern for gravity")
             };
             if (!preview) props["approved_plan"]=Str("Preview digest confirming geometry, section, units and target");
             server.AddTool(new McpToolDef {
                 Name=preview?"preview_structure":"generate_structure", Toolset="modeling",ReadOnly=preview,
-                Description=(preview?"Preview":"Create and verify")+" a one-level planar frame or pin-ended truss in an empty SAP2000 model. No supports, bracing or loads. Writes are non-atomic.",
-                InputSchema=SchemaBuilder.Object(props,props.Keys.ToArray()),
+                Description=(preview?"Preview":"Create and verify")+" a 3D building in empty SAP2000 or matching ETABS grid, or SAP2000 XZ frame/truss. Writes are non-atomic.",
+                InputSchema=SchemaBuilder.Object(props,preview ? ["kind","bays","width","height","section"] : ["kind","bays","width","height","section","approved_plan"]),
                 Handler=a=>c.Sta.RunAsync<object?>(()=>
                 {
                     string kind=(string)a["kind"]!,section=(string)a["section"]!;
+                    if (c.ProductCfg.IsBridge) throw new ArgumentException("Use SAP2000 or ETABS");
+                    if (kind == "building") return Building(c,a,preview);
+                    if (!c.ProductCfg.IsSap2000 || new[]{"stories","bays_y","depth","base","slab","gravity","pattern","x_widths","y_widths","story_heights","beam_section","foundation","wall","wall_bays","openings"}.Any(a.ContainsKey))
+                        throw new ArgumentException("Planar frames and trusses require SAP2000 and no building options");
                     var members=Geometry(kind,(int)a["bays"]!,(double)a["width"]!,(double)a["height"]!);
                     if (Names(c,"PointObj").Count!=0 || Names(c,"FrameObj").Count!=0 || !Names(c,"PropFrame").Contains(section))
                         throw new ArgumentException("Requires empty joint and frame inventories and an existing section");
                     bool[] start=[false,false,false,false,kind=="truss",kind=="truss"];
                     bool[] end=[false,false,false,kind=="truss",kind=="truss",kind=="truss"];
-                    var plan=new {members,section,start,end,session=c.ModelSession,revision=c.ModelRevision,
+                    var plan=new {members,section,properties=Call(c,"PropFrame.GetSectProps",section),start,end,session=c.ModelSession,revision=c.ModelRevision,
                         units=c.GetPresentUnitsName()??throw new InvalidDataException("Unknown units"),model=c.ModelFile()};
                     string digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                         System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(plan)));

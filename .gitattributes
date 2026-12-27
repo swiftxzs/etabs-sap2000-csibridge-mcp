@@ -1,2 +1,3 @@
 docs/verification-data/bridge-*.csv text eol=lf
 docs/verification-data/scope/*.csv text eol=lf
+docs/verification-data/engineering/*.csv text eol=lf

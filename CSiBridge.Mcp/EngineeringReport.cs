@@ -13,12 +13,12 @@ internal static class EngineeringReport
     {
         Name="export_engineering_report", Toolset="reports", ReadOnly=true,
         Description="Export bundled CSI verification examples to HTML, Excel, PDF and JSON with source rows and outcome counts. No live design verdict or combined bridge report.",
-        InputSchema=SchemaBuilder.Object(new(){ ["example"]=Str("Exact fixture name, omit for all") }),
+        InputSchema=ReportFiles.Schema(new(){ ["example"]=Str("Exact fixture name, omit for all") }),
         Handler=a=>Task.FromResult<object?>(Export(productProvider(),(string?)a["example"],
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"csix","verification")))
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"csix","verification"),a))
     });
 
-    internal static string Export(string product,string? example,string home)
+    internal static string Export(string product,string? example,string home,JsonObject? options=null)
     {
         var assembly=typeof(EngineeringReport).Assembly;
         List<string[]> rows=[];
@@ -55,12 +55,23 @@ internal static class EngineeringReport
             ..outcomes.OrderBy(p=>p.Key).Select(p=>$"{p.Key} = {p.Value}")]);
         return ReportFiles.Write(home,"verification","CSI verification",rows,new {
             schema_version=1,product,example,examples,outcomes,rows
-        });
+        },options:options);
     }
 }
 
 internal static class ReportFiles
 {
+    internal static JsonObject Schema(Dictionary<string, JsonObject> properties)
+    {
+        properties["paper"] = Str("Landscape paper for styled PDF", ["A4", "A3", "Letter"]);
+        properties["project"] = Str("Project title");
+        properties["organization"] = Str("Organization");
+        properties["author"] = Str("Prepared by");
+        properties["cover"] = Bool("Separate cover in styled PDF");
+        properties["plain_pdf"] = Bool("Skip browser and write ASCII PDF");
+        return SchemaBuilder.Object(properties);
+    }
+
     static bool IsExcelNumber(string s)
     {
         if (string.IsNullOrEmpty(s) || char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1]) || s[0] == '+') return false;
@@ -71,8 +82,8 @@ internal static class ReportFiles
             CultureInfo.InvariantCulture, out var d) && double.IsFinite(d);
     }
 
-    internal static string Write(string home,string name,string title,List<string[]> rows,object data,bool escapePdf=false,
-        Dictionary<string,List<string[]>>? sheets=null,string? embeddedSvg=null)
+    internal static string Write(string home,string name,string title,List<string[]> rows,object data,
+        Dictionary<string,List<string[]>>? sheets=null,string? embeddedSvg=null, JsonObject? options=null)
     {
         string dir=Path.Combine(home,Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -128,14 +139,27 @@ internal static class ReportFiles
             Add("xl/workbook.xml",$"<workbook xmlns='{ns}' xmlns:r='{rel}'><sheets>{sheetElems}</sheets></workbook>");
             Add("xl/_rels/workbook.xml.rels",$"<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>{wbRels}</Relationships>");
         }
-        Pdf(FileName("pdf"),escapePdf ? rows.Select(r=>r.Select(Ascii).ToArray()).ToList() : rows);
+        bool plain = (bool?)options?["plain_pdf"] == true;
+        string layout = ReportPrint.Layout(title, rows, embeddedSvg, name == "verification", options);
+        string links = $"<nav><a href='{name}.html'>Report</a> / <a href='{name}.xlsx'>Excel</a> / <a href='{name}.pdf'>PDF</a> / <a href='{name}.json'>Data</a></nav>";
+        File.WriteAllText(Path.Combine(dir, "dashboard.html"), layout.Replace("<header>", links + "<header>"));
+        bool styled = !plain && ReportPrint.TryPrint(FileName("pdf"), layout);
+        File.WriteAllText(Path.Combine(dir, "render.json"), System.Text.Json.JsonSerializer.Serialize(new {
+            renderer = styled ? "browser" : "plain", fallback = !plain && !styled,
+            paper = styled ? ReportPrint.Paper(options) : null, diagram = styled && !string.IsNullOrEmpty(embeddedSvg)
+        }));
+        if (!styled)
+        {
+            if (!plain) Console.Error.WriteLine("Browser printing unavailable. Using plain-text PDF fallback.");
+            Pdf(FileName("pdf"), rows.Select(r => r.Select(Ascii).ToArray()).ToList());
+        }
         return dir;
     }
 
     // The built-in PDF font covers ASCII. Show other characters as visible code points.
     internal static string Ascii(string s)=>string.Concat(s.Select(c=>c is >=' ' and <='~' ? c.ToString() : $"\\u{(int)c:X4}"));
 
-    // Fixed-width text for the bundled ASCII fixtures. Fail instead of silently replacing symbols.
+    // Plain-text fallback for hosts where browser printing is unavailable.
     static void Pdf(string path,List<string[]> rows)
     {
         var lines=rows.Select(r=>string.Join(" | ",r)).ToList();

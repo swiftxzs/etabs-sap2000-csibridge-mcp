@@ -16,7 +16,7 @@ internal static class ModelReview
         Name = "review_model", Toolset = "reports", ReadOnly = true,
         Description = "Inspect, verify and export the open model in one read-only pass. Same stages for CSiBridge, SAP2000 and ETABS, with unsupported steps listed. " +
             "Writes HTML, Excel, PDF and JSON. Run analysis first and name finished cases to include results. Not a design verdict.",
-        InputSchema = SchemaBuilder.Object(new()
+        InputSchema = ReportFiles.Schema(new()
         {
             ["cases"] = ArrayOf("string", "Finished static or modal cases to verify, up to 10"),
             ["references"] = ArrayOf("object", "Optional reference reactions, as in verify_analysis"),
@@ -91,11 +91,13 @@ internal static class ModelReview
         string dir = ReportFiles.Write(folder, "review", $"{com.ProductCfg.DisplayName} model review", rows, new
         {
             schema_version = 1, product = com.ProductCfg.Key, identity = before, cases, steps
-        }, escapePdf: true, sheets: sheets, embeddedSvg: previewSvg);
+        }, sheets: sheets, embeddedSvg: previewSvg, options: a);
         return new Dictionary<string, object?>
         {
             ["product"] = com.ProductCfg.Key, ["directory"] = dir,
             ["files"] = new[] { "html", "xlsx", "pdf", "json" }.Select(e => Path.Combine(dir, "review." + e)).ToArray(),
+            ["render"] = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "render.json"))),
+            ["dashboard"] = Path.Combine(dir, "dashboard.html"),
             ["outcomes"] = steps.GroupBy(s => s.Outcome).ToDictionary(g => g.Key, g => g.Count()),
             ["steps"] = steps.Select(s => new { s.Stage, s.Tool, s.Subject, s.Outcome, s.Notes }).ToArray(),
             ["identity"] = before,
@@ -104,7 +106,7 @@ internal static class ModelReview
     }
 
     internal static int PlannedStageCount(bool isBridge, bool isEtabs, int caseCount, int bridgeCount) =>
-        4 + (caseCount > 0 ? 2 : 0) + (isBridge ? Math.Min(bridgeCount, 10) : isEtabs ? caseCount * 2 : 1);
+        4 + (caseCount > 0 ? 2 : 0) + (isBridge ? Math.Min(bridgeCount, 10) : isEtabs ? caseCount * 2 + 1 : 1);
 
     delegate Task AddStep(string stage, string tool, JsonObject args, Func<JsonNode, IEnumerable<string>> notes, string subject = "");
 
@@ -119,6 +121,17 @@ internal static class ModelReview
         }
         else if (com.ProductCfg.IsEtabs)
         {
+            await add("product","audit_wall_design",new(),d =>
+            {
+                var notes=new List<string>();
+                if((bool?)d["available"]!=true) notes.Add((string?)d["reason"]??"Wall results unavailable");
+                if(d["warning"]!=null) notes.Add(d["warning"]!.ToString());
+                if((int?)d["findings"]>0) notes.Add($"{d["findings"]} wall rows with findings");
+                if((int?)d["rows_with_gaps"]>0) notes.Add($"{d["rows_with_gaps"]} wall rows with incomplete evidence");
+                if(d["unavailable"] is JsonArray {Count:>0}) notes.Add("Some design tables unavailable");
+                if((double?)d["max_dc_ratio"] > 1) notes.Add($"Review governing wall D/C {d["max_dc_ratio"]}");
+                return notes;
+            });
             if (cases.Length == 0) skip("product", "audit_story_results", "No cases requested");
             foreach (var name in cases)
                 foreach (var direction in new[] { "X", "Y" })

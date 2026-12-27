@@ -1,5 +1,10 @@
 # csix-mcp development roadmap
 
+## Current engineering additions
+
+[Live evidence](verification-data/engineering/README.md) now covers concrete box and precast I station ranges and staged composite steel I/U partitions. The [reference comparison](tools.md#compare-bridge-batches) can return combined displayed extrema after matching every native reference control. General governing equivalence and hidden precision remain unverified. Earlier release gates below describe those releases.
+
+
 **Current baseline** - v3.2.2 hardens invariant-culture numeric conversion (`CA1305`), fixes `SapDiagnostics` cleanup exception masking (`CA2219`) and `review_model` progress totals, upgrades `Tomlyn` to 2.11.6, adds Cursor & VS Code installer/doctor support plus Claude Desktop doctor checks, returns MCP `initialize` `instructions`, and updates `SKILL.md`. See [published verification and bridge diagnostics](verification-data/README.md). The v2.5.0 package predates the per-batch exporter.
 
 **Verification policy** - Use half the last printed unit of a published CSI reference where available. Label other comparisons provisional and keep unverified combined bridge reports disabled. Published numerical checks and uninterrupted bridge design comparisons are independent. See [development evidence and reproduction steps](verification-data/README.md).

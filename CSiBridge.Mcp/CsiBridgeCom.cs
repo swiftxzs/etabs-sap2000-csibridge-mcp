@@ -773,8 +773,10 @@ public sealed class CsiBridgeCom : IDisposable
         return values;
     }
 
+    internal long InvocationCount {get;private set;}
     public InvokeResult Invoke(string path, object? args = null)
     {
+        InvocationCount++;
         StaExecutor.Token.ThrowIfCancellationRequested();
         if (path.EndsWith("ApplicationExit", StringComparison.OrdinalIgnoreCase))
             throw new CsiError("ApplicationExit is refused, use disconnect instead");

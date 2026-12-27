@@ -7,8 +7,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="contracts-3.2.2.json" LogicalName="contracts.json" />
     <ProjectReference Include="../CSiBridge.Mcp/CSiBridge.Mcp.csproj" />
-    <Compile Include="../CSiBridge.Plugin/InProcessInvoker.cs" Link="InProcessInvoker.cs" />
+    <ProjectReference Include="../OfflinePluginHost/OfflinePluginHost.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Tomlyn" Version="2.11.6" />
